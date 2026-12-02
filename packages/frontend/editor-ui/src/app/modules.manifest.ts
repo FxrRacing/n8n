@@ -4,6 +4,7 @@ import { MCPModule } from '@n8n/frontend-module-mcp/mcp.module';
 import { ChatModule } from '@/features/ai/chatHub/module.descriptor';
 import { InstanceAiModule } from '@/features/ai/instanceAi/module.descriptor';
 import { AgentsModule } from '@/features/agents/module.descriptor';
+import { FxrVariablesModule } from '@/features/fxr/variables/module.descriptor';
 import { InboxModule } from '@n8n/frontend-module-inbox';
 import { InstanceRegistryModule } from '@n8n/frontend-module-instance-registry';
 import { OtelModule } from '@n8n/frontend-module-otel';
@@ -42,6 +43,7 @@ export const modules: FrontendModuleDescription[] = [
 	InboxModule,
 	InstanceRegistryModule,
 	InsightsModule,
+	FxrVariablesModule, // FXR
 	PromotionsModule,
 	ContextModule,
 	TypeAvailabilityPoliciesModule,

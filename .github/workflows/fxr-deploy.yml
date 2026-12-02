@@ -135,7 +135,7 @@ jobs:
           # FXR-authored backend modules to enable (comma separated). Set with the image so
           # an env change never lands on an image that lacks the module. fxr-insights reads
           # through the upstream `insights` engine, so that module must stay enabled.
-          ENABLED_MODULES: ${{ vars.N8N_ENABLED_MODULES || 'fxr-sharing,fxr-projects,fxr-sso,fxr-insights' }}
+          ENABLED_MODULES: ${{ vars.N8N_ENABLED_MODULES || 'fxr-sharing,fxr-projects,fxr-sso,fxr-insights,fxr-variables' }}
           # Directory inside the image holding FXR custom node packages (see build job).
           CUSTOM_EXTENSIONS: /usr/local/lib/node_modules/n8n/fxr-nodes
           # Public address of the instance. Used for webhook URLs, email links and the SSO
