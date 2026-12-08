@@ -1,10 +1,10 @@
-# FXR: checks for pull requests into fxr. Upstream n8n's own CI is disabled in this fork, so
+# FXR: checks for pull requests into staging and fxr. Upstream n8n's own CI is disabled in this fork, so
 # this covers only the code that FXR writes.
 name: 'FXR: Checks'
 
 on:
   pull_request:
-    branches: [fxr]
+    branches: [fxr, staging]
     paths-ignore:
       - '**.md'
       - 'docs/**'

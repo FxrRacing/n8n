@@ -1,16 +1,17 @@
-# FXR: build our n8n fork one time and deploy the same image to each environment in turn.
+# FXR: build our n8n fork and deploy it. Each branch is one environment.
 # Upstream n8n workflows in this folder are disabled in the repo settings.
 #
-# Push to fxr:  build -> dev -> staging -> production.
-#   dev and staging run only when the repo variable FXR_AUTO_DEPLOY names them
-#   (for example "dev,staging"). Production waits for them and for its reviewers.
-# Manual run:   deploy to one environment. Give image_tag to deploy an image that is
-#   already in the registry (promote or roll back) without a new build.
+# Push to staging:  build -> staging.
+# Push to fxr:      build -> production. When the code is the same as an image that is
+#   already in the registry (a merge of staging into fxr with no other change), the build
+#   is skipped and production gets the image that staging tested.
+# Manual run:       deploy to one environment. Give image_tag to deploy an image that is
+#   already in the registry (roll back) without a new build.
 name: 'FXR: Build & Deploy'
 
 on:
   push:
-    branches: [fxr]
+    branches: [fxr, staging]
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -55,9 +56,37 @@ jobs:
         run: |
           SHORT_SHA=$(git rev-parse --short=12 HEAD)
           echo "tag=fxr-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          # Two commits with the same tree hold the same files, so they build the same image.
+          echo "tree_tag=tree-$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
           echo "N8N_VERSION=$(node -p "require('./packages/cli/package.json').version")-fxr.${SHORT_SHA}" >> "$GITHUB_ENV"
 
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: ACR login
+        run: az acr login --name fxrn8nacr
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Give this commit's tag to the existing image. Nothing is pulled or built.
+      - name: Reuse the image of the same code
+        id: reuse
+        run: |
+          if docker buildx imagetools inspect "${IMAGE}:${{ steps.meta.outputs.tree_tag }}" > /dev/null 2>&1; then
+            docker buildx imagetools create -t "${IMAGE}:${{ steps.meta.outputs.tag }}" "${IMAGE}:${{ steps.meta.outputs.tree_tag }}"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "Reused ${{ steps.meta.outputs.tree_tag }} as ${{ steps.meta.outputs.tag }}"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No image for this code. Building."
+          fi
+
       - name: Install and build n8n
+        if: steps.reuse.outputs.found != 'true'
         uses: ./.github/actions/setup-nodejs
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -72,6 +101,7 @@ jobs:
       # Compiled with the monorepo's own TypeScript and n8n-workflow build (tsconfig.ci.json maps
       # the import), so no package install is needed and nothing new goes through the registry.
       - name: Build FXR custom nodes
+        if: steps.reuse.outputs.found != 'true'
         run: |
           pnpm exec tsc -p fxr/nodes/netsuite/tsconfig.ci.json
           (cd fxr/nodes/netsuite && node scripts/copy-assets.mjs)
@@ -80,22 +110,11 @@ jobs:
           cp fxr/nodes/netsuite/package.json compiled/fxr-nodes/netsuite/
           find compiled/fxr-nodes -type f | head -20
 
-      - name: Azure login (OIDC)
-        uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      - name: ACR login
-        run: az acr login --name fxrn8nacr
-
-      - uses: docker/setup-buildx-action@v3
-
       # The upstream Dockerfile takes its base images as build args and has no defaults; upstream
       # pins them in docker/docker-bake.hcl. Read them from there so each upstream sync brings
       # its own pins.
       - name: Resolve base images
+        if: steps.reuse.outputs.found != 'true'
         id: base
         run: |
           docker buildx bake -f docker/docker-bake.hcl n8n --print > "$RUNNER_TEMP/bake.json"
@@ -107,6 +126,7 @@ jobs:
           echo "Runtime image: ${RUNTIME_IMAGE}"
 
       - name: Build and push
+        if: steps.reuse.outputs.found != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -122,19 +142,18 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:${{ steps.meta.outputs.tag }}
             ${{ env.IMAGE }}:fxr-latest
+            ${{ env.IMAGE }}:${{ steps.meta.outputs.tree_tag }}
           cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
           cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache,mode=max
 
-  # `!failure() && !cancelled()` lets a job run when an earlier job was skipped, and still
-  # stops it when an earlier job failed.
+  # `!failure() && !cancelled()` lets a job run when the build was skipped, and still stops
+  # it when the build failed.
   dev:
     name: Dev
     needs: build
     if: >-
-      ${{ !failure() && !cancelled() && (
-        (github.event_name == 'push' && contains(vars.FXR_AUTO_DEPLOY, 'dev')) ||
-        (github.event_name == 'workflow_dispatch' && inputs.environment == 'dev')
-      ) }}
+      ${{ !failure() && !cancelled() &&
+        github.event_name == 'workflow_dispatch' && inputs.environment == 'dev' }}
     uses: ./.github/workflows/fxr-deploy-env-reusable.yml
     with:
       environment: dev
@@ -143,10 +162,10 @@ jobs:
 
   staging:
     name: Staging
-    needs: [build, dev]
+    needs: build
     if: >-
       ${{ !failure() && !cancelled() && (
-        (github.event_name == 'push' && contains(vars.FXR_AUTO_DEPLOY, 'staging')) ||
+        (github.event_name == 'push' && github.ref_name == 'staging') ||
         (github.event_name == 'workflow_dispatch' && inputs.environment == 'staging')
       ) }}
     uses: ./.github/workflows/fxr-deploy-env-reusable.yml
@@ -157,10 +176,10 @@ jobs:
 
   production:
     name: Production
-    needs: [build, dev, staging]
+    needs: build
     if: >-
       ${{ !failure() && !cancelled() && (
-        github.event_name == 'push' ||
+        (github.event_name == 'push' && github.ref_name == 'fxr') ||
         (github.event_name == 'workflow_dispatch' && inputs.environment == 'production')
       ) }}
     uses: ./.github/workflows/fxr-deploy-env-reusable.yml
