@@ -3,28 +3,46 @@
 | Branch | Purpose |
 |---|---|
 | `master` | Pristine mirror of upstream `n8n-io/n8n`. Never commit here. |
-| `fxr` | Our line. Upstream + FXR changes. Push here to deploy. |
+| `staging` | The staging environment. Merge feature work here first. |
+| `fxr` | The production environment. Receives merges from `staging`. |
 
 - **New on the team**: start with [DEVELOPING.md](DEVELOPING.md).
-- **Checks**: a PR into `fxr` runs `.github/workflows/fxr-checks.yml`: typecheck, lint, tests
-  and formatting for `@n8n/backend-module-fxr`, and compile plus tests for the custom nodes.
-- **Deploy**: every push to `fxr` runs `.github/workflows/fxr-deploy.yml`. It builds the image
-  one time, pushes it to `fxrn8nacr.azurecr.io/n8n:fxr-<sha>`, and deploys that same image to
-  each environment in turn. See [Environments](#environments).
-- **Sync upstream**: `scripts/fxr/sync-upstream.sh`, then push `fxr`.
-- **Feature work**: branch from `fxr`, open a PR into `fxr`.
+- **Feature work**: branch from `staging`, open a PR into `staging`.
+- **Release**: open a PR from `staging` into `fxr` and merge it with a merge commit.
+- **Checks**: a PR into `staging` or `fxr` runs `.github/workflows/fxr-checks.yml`: typecheck,
+  lint, tests and formatting for `@n8n/backend-module-fxr`, and compile plus tests for the
+  custom nodes.
+- **Deploy**: `.github/workflows/fxr-deploy.yml` runs on every push to `staging` and `fxr`.
+  See [Environments](#environments).
+- **Sync upstream**: `scripts/fxr/sync-upstream.sh` merges upstream into `fxr`. Until the script
+  targets `staging`, merge `master` into a branch and open a PR into `staging` instead, so the
+  sync is tested before production.
 
 ## Environments
 
 ```mermaid
 flowchart LR
-    build[Build image] --> dev[dev] --> staging[staging] --> production[production]
+    feature[Feature branch] -->|PR| staging[staging branch]
+    staging -->|build + deploy| stgenv[Staging environment]
+    staging -->|PR, merge commit| fxr[fxr branch]
+    fxr -->|same image, no build| prodenv[Production environment]
 ```
 
-`fxr-deploy.yml` calls `fxr-deploy-env-reusable.yml` one time for each environment. On a push,
-`dev` and `staging` run only when the repo variable `FXR_AUTO_DEPLOY` names them (for example
-`dev,staging`). `production` always runs, after the stages before it pass. Add required
-reviewers to the `production` GitHub environment to make it wait for approval.
+| Branch | Environment | Address |
+|---|---|---|
+| `staging` | `staging` (`n8n-staging-rg`) | <https://n8n-staging-app.nicebay-048c3158.eastus.azurecontainerapps.io> |
+| `fxr` | `production` (`n8n-rg`) | <https://n8n-app.politebush-2336dce7.eastus.azurecontainerapps.io> |
+
+A push to `staging` builds an image and deploys it to staging. The image gets two tags:
+`fxr-<commit>` and `tree-<hash of the files>`.
+
+A push to `fxr` looks for an image with the same `tree-` tag. A merge of `staging` into `fxr`
+has the same files as `staging`, so the image exists: the build is skipped and production gets
+the image that staging tested. When `fxr` has files that `staging` does not have (a hotfix or a
+squash merge), there is no such image and the workflow builds a new one. Use a merge commit for
+the release PR, and merge `fxr` back into `staging` after a hotfix.
+
+Add required reviewers to the `production` GitHub environment to make it wait for approval.
 
 Each GitHub environment sets its own variables. The deploy has no defaults and stops when one
 is missing:
@@ -37,15 +55,18 @@ is missing:
 | `N8N_PUBLIC_URL` | `https://…` | Editor, webhook and SSO callback address |
 | `N8N_ENABLED_MODULES` | `fxr-sharing,fxr-projects,…` | Backend modules to enable |
 
-The deploy identity (`id-n8n-github-deploy`) needs one federated credential for each
-environment, with the subject `repo:FxrRacing/n8n:environment:<name>`.
+The deploy identity (`id-n8n-github-deploy`) needs these federated credentials:
+
+- One for each GitHub environment: `repo:FxrRacing/n8n:environment:<name>`. The deploy job
+  uses it.
+- One for each branch that builds: `repo:FxrRacing/n8n:ref:refs/heads/<branch>`. The build job
+  uses it to push the image.
 
 Manual runs (Actions → "FXR: Build & Deploy" → Run workflow):
 
 - **Deploy this commit to one environment**: choose the environment, leave `image_tag` empty.
-- **Promote or roll back**: choose the environment and give an existing `image_tag`
-  (`fxr-<sha>`). No build runs. n8n migrates the database when it starts, so do not roll back
-  across a migration.
+- **Roll back**: choose the environment and give an existing `image_tag` (`fxr-<sha>`). No
+  build runs. n8n migrates the database when it starts, so do not roll back across a migration.
 
 Upstream n8n's own GitHub workflows are disabled in the repo's Actions settings; leave them
 disabled after each sync (new upstream workflow files need disabling once).
