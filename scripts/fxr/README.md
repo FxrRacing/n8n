@@ -60,7 +60,7 @@ The deploy identity (`id-n8n-github-deploy`) needs these federated credentials:
 - One for each GitHub environment: `repo:FxrRacing/n8n:environment:<name>`. The deploy job
   uses it.
 - One for each branch that builds: `repo:FxrRacing/n8n:ref:refs/heads/<branch>`. The build job
-  uses it to push the image.
+  uses it to push the image. Add it with `fxr/infra/n8n/allow-branch.sh <branch>`.
 
 Manual runs (Actions → "FXR: Build & Deploy" → Run workflow):
 

@@ -32,6 +32,12 @@ The script is safe to run again:
 - **Image and modules**: after the first run they come from the running app, so the script does
   not undo a deploy from GitHub Actions. Set `IMAGE_TAG` or `ENABLED_MODULES` to override.
 
+A branch that builds images needs its own sign-in to Azure. Add it one time for each branch:
+
+```sh
+fxr/infra/n8n/allow-branch.sh staging
+```
+
 ## What it creates
 
 | Resource | Name | Notes |
