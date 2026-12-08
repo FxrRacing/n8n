@@ -19,7 +19,7 @@ runs in one process.
 ```sh
 git clone https://github.com/FxrRacing/n8n.git fxr-n8n
 cd fxr-n8n
-git checkout fxr
+git checkout staging
 scripts/fxr/setup-dev.sh
 ```
 
@@ -86,14 +86,16 @@ next upstream sync. The root `AGENTS.md` has the code rules for the whole reposi
 
 ```mermaid
 flowchart LR
-    branch[Branch from fxr] --> pr[PR into fxr] --> checks[FXR checks pass] --> merge[Merge]
-    merge --> staging[Staging] --> production[Production]
+    branch[Branch from staging] --> pr[PR into staging] --> checks[FXR checks pass] --> merge[Merge]
+    merge --> stg[Staging environment] --> release[PR staging into fxr] --> production[Production]
 ```
 
-1. Branch from an up-to-date `fxr`. Do not commit to `master`: it mirrors upstream.
-2. Open a pull request **into `fxr`**. GitHub suggests `master` as the base, so change it.
+1. Branch from an up-to-date `staging`. Do not commit to `master`: it mirrors upstream.
+2. Open a pull request **into `staging`**. GitHub suggests `master` as the base, so change it.
 3. Wait for "FXR: Checks" to pass.
-4. Merge. A merge to `fxr` starts a deploy. See [README.md](README.md) for the stages.
+4. Merge. The change deploys to the staging environment. Test it there.
+5. To release, open a pull request from `staging` into `fxr` and merge it with a merge commit.
+   Production gets the image that staging tested. See [README.md](README.md).
 
 This repository is public. Do not commit secrets, customer names or internal addresses.
 
