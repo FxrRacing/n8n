@@ -9,6 +9,7 @@ server code and depend only on n8n's shared packages.
 | `fxr-projects` | `src/fxr-projects/` | Team projects and custom project roles                |
 | `fxr-sharing`  | `src/fxr-sharing/`  | Share workflows and credentials between users         |
 | `fxr-sso`      | `src/fxr-sso/`      | OpenID Connect sign-in (Microsoft Entra ID)           |
+| `fxr-variables` | `src/fxr-variables/` | Instance-wide variables (`$vars`)                    |
 
 Each folder has its own README. Enable modules per environment with `N8N_ENABLED_MODULES`.
 
@@ -16,7 +17,7 @@ Each folder has its own README. Enable modules per environment with `N8N_ENABLED
 
 These are the only places outside this package that the backend modules touch:
 
-- `packages/@n8n/backend-common/src/modules/modules.config.ts`: the four module names.
+- `packages/@n8n/backend-common/src/modules/modules.config.ts`: the module names.
 - `packages/cli/src/modules/modules.manifest.ts`: one lazy import per module. The `fxr-sso` entry
   also registers `FxrSsoSessionIssuer`, which lets the module start an n8n session without
   importing server code.

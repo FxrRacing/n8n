@@ -1,0 +1,109 @@
+# FXR: deploy one image to one environment. Called by fxr-deploy.yml.
+# Each GitHub environment must set its own variables. There are no defaults, so a missing
+# variable stops the deploy instead of sending it to another environment.
+name: 'FXR: Deploy environment'
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: 'GitHub environment: dev, staging or production'
+        type: string
+        required: true
+      image_tag:
+        description: 'Image tag in the registry, for example fxr-0bc969a5a7f7'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: fxr-deploy-env-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      REGISTRY_NAME: fxrn8nacr
+      IMAGE: fxrn8nacr.azurecr.io/n8n
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      APP: ${{ vars.CONTAINERAPP_NAME }}
+      # Optional. Set it only on environments that run in queue mode.
+      WORKER: ${{ vars.CONTAINERAPP_WORKER_NAME }}
+      RG: ${{ vars.CONTAINERAPP_RG }}
+      # FXR-authored backend modules to enable (comma separated). Set with the image so
+      # an env change never lands on an image that lacks the module. fxr-insights reads
+      # through the upstream `insights` engine, so that module must stay enabled.
+      ENABLED_MODULES: ${{ vars.N8N_ENABLED_MODULES }}
+      # Public address of the instance. Used for webhook URLs, email links and the SSO callback.
+      PUBLIC_URL: ${{ vars.N8N_PUBLIC_URL }}
+      # Directory inside the image that holds the FXR custom node packages.
+      CUSTOM_EXTENSIONS: /usr/local/lib/node_modules/n8n/fxr-nodes
+    steps:
+      - name: Check configuration
+        run: |
+          missing=0
+          for name in APP RG ENABLED_MODULES PUBLIC_URL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The '${{ inputs.environment }}' environment does not set the variable behind ${name}"
+              missing=1
+            fi
+          done
+          if ! [[ "$IMAGE_TAG" =~ ^fxr-[0-9a-f]{12}$ ]]; then
+            echo "::error::Image tag '${IMAGE_TAG}' does not look like fxr-<12 character commit>"
+            missing=1
+          fi
+          exit "$missing"
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # Check everything before the first update, so a wrong name cannot leave the main app
+      # and the worker on different images.
+      - name: Check image and container apps
+        run: |
+          az acr repository show --name "$REGISTRY_NAME" --image "n8n:${IMAGE_TAG}" --query digest -o tsv
+          for A in "$APP" $WORKER; do
+            az containerapp show -g "$RG" -n "$A" --query name -o tsv
+          done
+
+      - name: Update container apps (main + worker if configured)
+        run: |
+          # A revision name can be used one time, so a second deploy of the same image needs
+          # a new suffix.
+          SUFFIX="${IMAGE_TAG}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          for A in "$APP" $WORKER; do
+            echo "deploying $A"
+            REVISION=$(az containerapp update -g "$RG" -n "$A" \
+              --image "${IMAGE}:${IMAGE_TAG}" \
+              --set-env-vars "N8N_ENABLED_MODULES=${ENABLED_MODULES}" "N8N_CUSTOM_EXTENSIONS=${CUSTOM_EXTENSIONS}" \
+                "N8N_EDITOR_BASE_URL=${PUBLIC_URL}" "WEBHOOK_URL=${PUBLIC_URL}" \
+              --revision-suffix "$SUFFIX" \
+              --query "properties.latestRevisionName" -o tsv)
+            echo "$A revision: $REVISION"
+            echo "$A $REVISION" >> "$RUNNER_TEMP/revisions"
+          done
+
+      # Read the health of the new revision by name. The previous revision can stay active
+      # and healthy while the new one fails to start.
+      - name: Wait for healthy revisions
+        run: |
+          while read -r A REVISION; do
+            ok=0
+            for _ in $(seq 1 30); do
+              STATE=$(az containerapp revision show -g "$RG" -n "$A" --revision "$REVISION" --query "properties.healthState" -o tsv)
+              echo "$REVISION health: $STATE"
+              [ "$STATE" = "Healthy" ] && { ok=1; break; }
+              sleep 10
+            done
+            [ "$ok" = 1 ] || { echo "::error::$REVISION did not become healthy"; exit 1; }
+          done < "$RUNNER_TEMP/revisions"

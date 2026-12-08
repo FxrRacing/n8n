@@ -55,7 +55,8 @@ export const MODULE_NAMES = [
 	'fxr-sharing',
 	'fxr-projects',
 	'fxr-sso',
-	'fxr-insights', // FXR
+	'fxr-insights',
+	'fxr-variables', // FXR
 ] as const;
 
 export type ModuleName = (typeof MODULE_NAMES)[number];

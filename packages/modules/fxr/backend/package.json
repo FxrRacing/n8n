@@ -1,7 +1,7 @@
 {
   "name": "@n8n/backend-module-fxr",
   "version": "0.1.0",
-  "description": "FXR-authored backend modules: fxr-insights, fxr-projects, fxr-sharing, fxr-sso",
+  "description": "FXR-authored backend modules: fxr-insights, fxr-projects, fxr-sharing, fxr-sso, fxr-variables",
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -25,6 +25,11 @@
       "types": "./dist/fxr-sharing/fxr-sharing.module.d.ts",
       "import": "./dist/fxr-sharing/fxr-sharing.module.js",
       "require": "./dist/fxr-sharing/fxr-sharing.module.js"
+    },
+    "./fxr-variables/module": {
+      "types": "./dist/fxr-variables/fxr-variables.module.d.ts",
+      "import": "./dist/fxr-variables/fxr-variables.module.js",
+      "require": "./dist/fxr-variables/fxr-variables.module.js"
     },
     "./fxr-sso/module": {
       "types": "./dist/fxr-sso/fxr-sso.module.d.ts",

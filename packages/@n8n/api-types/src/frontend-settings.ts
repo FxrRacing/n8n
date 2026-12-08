@@ -428,6 +428,11 @@ export type FrontendModuleSettings = {
 		customRoles: boolean;
 	};
 
+	/** FXR: client settings for the fxr-variables module. */
+	'fxr-variables'?: {
+		enabled: boolean;
+	};
+
 	/** FXR: client settings for the fxr-sso module. */
 	'fxr-sso'?: {
 		enabled: boolean;

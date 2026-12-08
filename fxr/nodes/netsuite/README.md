@@ -74,7 +74,7 @@ Results come back one row per result: `{ id, recordType, <column>: value | { val
 ## Development
 
 ```bash
-pnpm install --ignore-workspace
+pnpm install
 pnpm build        # tsc + copy icons to dist
 pnpm test         # jest
 pnpm typecheck

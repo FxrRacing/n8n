@@ -33,6 +33,7 @@ export const packagedModules: PackagedModules = {
 	'fxr-insights': async () => await import('@n8n/backend-module-fxr/fxr-insights/module'),
 	'fxr-projects': async () => await import('@n8n/backend-module-fxr/fxr-projects/module'),
 	'fxr-sharing': async () => await import('@n8n/backend-module-fxr/fxr-sharing/module'),
+	'fxr-variables': async () => await import('@n8n/backend-module-fxr/fxr-variables/module'),
 	'fxr-sso': async () => {
 		const { FxrSsoSessionIssuer } = await import('@n8n/backend-module-fxr');
 		const { AuthService } = await import('@/auth/auth.service.js');

@@ -241,7 +241,11 @@ export function useWorkflowInitialization(
 				loadCredentials(),
 			];
 
-			if (settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables]) {
+			// FXR: also load variables for expression previews when fxr-variables manages them.
+			if (
+				settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables] ||
+				settingsStore.isModuleActive('fxr-variables')
+			) {
 				promises.push(environmentsStore.fetchAllVariables());
 			}
 

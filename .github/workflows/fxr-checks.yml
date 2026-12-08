@@ -1,0 +1,69 @@
+# FXR: checks for pull requests into fxr. Upstream n8n's own CI is disabled in this fork, so
+# this covers only the code that FXR writes.
+name: 'FXR: Checks'
+
+on:
+  pull_request:
+    branches: [fxr]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+
+concurrency:
+  group: fxr-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24.15.0'
+
+permissions:
+  contents: read
+
+jobs:
+  modules:
+    name: FXR backend modules
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # Turbo builds the packages that the FXR package depends on, then runs the three tasks.
+      - name: Typecheck, lint and test
+        uses: ./.github/actions/setup-nodejs
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          build-command: 'pnpm turbo run typecheck lint test --filter=@n8n/backend-module-fxr'
+        env:
+          CI: 'true'
+          NODE_OPTIONS: '--max-old-space-size=6144'
+
+      - name: Check formatting
+        run: pnpm --filter @n8n/backend-module-fxr format:check
+
+  nodes:
+    name: FXR custom nodes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build n8n-workflow
+        uses: ./.github/actions/setup-nodejs
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          build-command: 'pnpm turbo run build --filter=n8n-workflow'
+        env:
+          CI: 'true'
+
+      # Same compile as the deploy workflow.
+      - name: Compile
+        run: pnpm exec tsc -p fxr/nodes/netsuite/tsconfig.ci.json --noEmit
+
+      # The node package has its own pnpm-workspace.yaml and lockfile, so an install in its
+      # folder stays apart from the monorepo. Do not add --ignore-workspace: it also skips the
+      # build settings in that file, and the install then fails.
+      - name: Test
+        working-directory: fxr/nodes/netsuite
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
