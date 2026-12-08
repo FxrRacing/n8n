@@ -59,9 +59,11 @@ jobs:
       - name: Compile
         run: pnpm exec tsc -p fxr/nodes/netsuite/tsconfig.ci.json --noEmit
 
-      # The node package is not part of the monorepo workspace and has its own lockfile.
+      # The node package has its own pnpm-workspace.yaml and lockfile, so an install in its
+      # folder stays apart from the monorepo. Do not add --ignore-workspace: it also skips the
+      # build settings in that file, and the install then fails.
       - name: Test
         working-directory: fxr/nodes/netsuite
         run: |
-          pnpm install --ignore-workspace --frozen-lockfile
+          pnpm install --frozen-lockfile
           pnpm test

@@ -74,7 +74,7 @@ To run the node tests, the node package needs its own install one time:
 
 ```sh
 cd fxr/nodes/netsuite
-pnpm install --ignore-workspace
+pnpm install
 pnpm test
 ```
 
