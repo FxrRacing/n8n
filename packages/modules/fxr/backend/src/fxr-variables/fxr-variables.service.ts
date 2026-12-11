@@ -3,7 +3,6 @@ import { CacheService } from '@n8n/backend-services';
 import { generateNanoId, VariablesRepository, type Variables } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
-import { IsNull } from '@n8n/typeorm';
 
 /** Cache entry n8n reads when it resolves `$vars` for an execution: every row, with its project. */
 const VARIABLES_CACHE_KEY = 'variables';
@@ -23,10 +22,7 @@ export class FxrVariablesService {
 	) {}
 
 	async list(): Promise<FxrVariable[]> {
-		const rows = await this.variablesRepository.find({
-			where: { project: IsNull() },
-			order: { key: 'ASC' },
-		});
+		const rows = await this.findGlobal();
 		return rows.map((row) => this.toFxrVariable(row));
 	}
 
@@ -72,16 +68,26 @@ export class FxrVariablesService {
 		await this.refreshCache();
 	}
 
-	private async getGlobalOrFail(id: string): Promise<Variables> {
-		const variable = await this.variablesRepository.findOne({
-			where: { id, project: IsNull() },
+	/**
+	 * The instance-wide variables, sorted by key. The table is small and n8n already caches all of
+	 * it, so this reads every row and drops the project-scoped ones in memory.
+	 */
+	private async findGlobal(): Promise<Variables[]> {
+		const all = await this.variablesRepository.find({
+			relations: ['project'],
+			order: { key: 'ASC' },
 		});
+		return all.filter((row) => !row.project);
+	}
+
+	private async getGlobalOrFail(id: string): Promise<Variables> {
+		const variable = (await this.findGlobal()).find((row) => row.id === id);
 		if (!variable) throw new NotFoundError(`Variable with id ${id} not found`);
 		return variable;
 	}
 
 	private async assertKeyIsFree(key: string) {
-		const taken = await this.variablesRepository.findOne({ where: { key, project: IsNull() } });
+		const taken = (await this.findGlobal()).some((row) => row.key === key);
 		if (taken) throw new BadRequestError(`A variable with key "${key}" already exists`);
 	}
 
