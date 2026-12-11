@@ -433,6 +433,16 @@ export type FrontendModuleSettings = {
 		enabled: boolean;
 	};
 
+	/** FXR: client settings for the fxr-users module. */
+	'fxr-users'?: {
+		enabled: boolean;
+	};
+
+	/** FXR: client settings for the fxr-signup module. `enabled` is false until a sign-up code is set. */
+	'fxr-signup'?: {
+		enabled: boolean;
+	};
+
 	/** FXR: client settings for the fxr-sso module. */
 	'fxr-sso'?: {
 		enabled: boolean;

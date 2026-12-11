@@ -69,6 +69,7 @@ const SettingsApiView = async () =>
 const SetupView = async () => await import('@/features/core/auth/views/SetupView.vue');
 const SigninView = async () => await import('@/features/core/auth/views/SigninView.vue');
 const SignupView = async () => await import('@/features/core/auth/views/SignupView.vue');
+const FxrSignupView = async () => await import('@/features/fxr/signup/FxrSignupView.vue');
 const TemplatesCollectionView = async () =>
 	await import('@/features/workflows/templates/views/TemplatesCollectionView.vue');
 const TemplatesWorkflowView = async () =>
@@ -526,6 +527,19 @@ export const routes: RouteRecordRaw[] = [
 		path: '/signup',
 		name: VIEWS.SIGNUP,
 		component: SignupView,
+		meta: {
+			layout: 'auth',
+			telemetry: {
+				pageCategory: 'auth',
+			},
+			middleware: ['guest'],
+		},
+	},
+	{
+		// FXR: self sign-up of the fxr-signup module. The page goes to sign-in when the module is off.
+		path: '/create-account',
+		name: VIEWS.FXR_SIGNUP,
+		component: FxrSignupView,
 		meta: {
 			layout: 'auth',
 			telemetry: {

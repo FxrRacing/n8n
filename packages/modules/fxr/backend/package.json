@@ -1,7 +1,7 @@
 {
   "name": "@n8n/backend-module-fxr",
   "version": "0.1.0",
-  "description": "FXR-authored backend modules: fxr-insights, fxr-projects, fxr-sharing, fxr-sso, fxr-variables",
+  "description": "FXR-authored backend modules: fxr-insights, fxr-projects, fxr-sharing, fxr-signup, fxr-sso, fxr-users, fxr-variables",
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -30,6 +30,16 @@
       "types": "./dist/fxr-variables/fxr-variables.module.d.ts",
       "import": "./dist/fxr-variables/fxr-variables.module.js",
       "require": "./dist/fxr-variables/fxr-variables.module.js"
+    },
+    "./fxr-signup/module": {
+      "types": "./dist/fxr-signup/fxr-signup.module.d.ts",
+      "import": "./dist/fxr-signup/fxr-signup.module.js",
+      "require": "./dist/fxr-signup/fxr-signup.module.js"
+    },
+    "./fxr-users/module": {
+      "types": "./dist/fxr-users/fxr-users.module.d.ts",
+      "import": "./dist/fxr-users/fxr-users.module.js",
+      "require": "./dist/fxr-users/fxr-users.module.js"
     },
     "./fxr-sso/module": {
       "types": "./dist/fxr-sso/fxr-sso.module.d.ts",
@@ -66,12 +76,13 @@
     "@n8n/di": "workspace:*",
     "@n8n/errors": "workspace:*",
     "@n8n/permissions": "workspace:*",
-    "@n8n/typeorm": "workspace:*",
     "@n8n/utils": "workspace:*",
     "express": "catalog:",
     "luxon": "catalog:",
     "n8n-core": "workspace:*",
-    "openid-client": "6.8.4",
+    "openid-client": "6.8.4"
+  },
+  "peerDependencies": {
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -85,7 +96,8 @@
     "typescript": "catalog:typescript",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "vitest-mock-extended": "catalog:"
+    "vitest-mock-extended": "catalog:",
+    "zod": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

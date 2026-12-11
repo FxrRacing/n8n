@@ -55,7 +55,7 @@ N8N_USER_FOLDER=${HOME}/.n8n-fxr-dev
 
 # FXR backend modules. fxr-insights reads through the upstream insights module.
 # Add fxr-sso only after you set up an identity provider for it.
-N8N_ENABLED_MODULES=fxr-sharing,fxr-projects,fxr-insights,fxr-variables
+N8N_ENABLED_MODULES=fxr-sharing,fxr-projects,fxr-insights,fxr-variables,fxr-users
 
 # FXR custom nodes, loaded straight from the build output.
 N8N_CUSTOM_EXTENSIONS=${root}/fxr/nodes/netsuite/dist

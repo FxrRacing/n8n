@@ -9,7 +9,6 @@ import {
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { In } from '@n8n/typeorm';
 
 import { ForbiddenError, NotFoundError } from '@n8n/errors';
 
@@ -60,12 +59,9 @@ export class FxrSharingService {
 		const toRemove = current.filter((id) => !target.includes(id));
 		const toAdd = target.filter((id) => !current.includes(id));
 
-		if (toRemove.length > 0) {
-			await this.sharedWorkflowRepository.delete({
-				workflowId,
-				role: WORKFLOW_EDITOR,
-				projectId: In(toRemove),
-			});
+		// One delete for each project keeps query operators out of this service.
+		for (const projectId of toRemove) {
+			await this.sharedWorkflowRepository.delete({ workflowId, role: WORKFLOW_EDITOR, projectId });
 		}
 		if (toAdd.length > 0) {
 			await this.sharedWorkflowRepository.insert(
@@ -96,11 +92,11 @@ export class FxrSharingService {
 		const toRemove = current.filter((id) => !target.includes(id));
 		const toAdd = target.filter((id) => !current.includes(id));
 
-		if (toRemove.length > 0) {
+		for (const projectId of toRemove) {
 			await this.sharedCredentialsRepository.delete({
 				credentialsId: credentialId,
 				role: CREDENTIAL_USER,
-				projectId: In(toRemove),
+				projectId,
 			});
 		}
 		if (toAdd.length > 0) {

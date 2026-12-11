@@ -68,9 +68,12 @@ describe('FxrSharingService', () => {
 
 			await service.setWorkflowSharees(owner, 'wf1', ['u-b', 'u-c']);
 
-			expect(sharedWorkflowRepository.delete).toHaveBeenCalledWith(
-				expect.objectContaining({ workflowId: 'wf1', role: 'workflow:editor' }),
-			);
+			expect(sharedWorkflowRepository.delete).toHaveBeenCalledTimes(1);
+			expect(sharedWorkflowRepository.delete).toHaveBeenCalledWith({
+				workflowId: 'wf1',
+				role: 'workflow:editor',
+				projectId: 'p-u-a',
+			});
 			expect(sharedWorkflowRepository.insert).toHaveBeenCalledWith([
 				{ workflowId: 'wf1', projectId: 'p-u-c', role: 'workflow:editor' },
 			]);

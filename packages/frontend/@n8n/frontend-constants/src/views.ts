@@ -36,6 +36,8 @@ export enum VIEWS {
 	WORKFLOW_ONBOARDING = 'WorkflowOnboarding',
 	SIGNIN = 'SigninView',
 	SIGNUP = 'SignupView',
+	/** FXR: self sign-up page of the fxr-signup module. */
+	FXR_SIGNUP = 'FxrSignupView',
 	SIGNOUT = 'SignoutView',
 	SETUP = 'SetupView',
 	FORGOT_PASSWORD = 'ForgotMyPasswordView',

@@ -263,6 +263,44 @@ describe('roles store', () => {
 		});
 	});
 
+	describe('FXR: global:admin with the fxr-users module', () => {
+		const unlicensedAdmin = {
+			displayName: 'Admin',
+			slug: 'global:admin',
+			description: 'Admin',
+			scopes: [],
+			licensed: false,
+			systemRole: true,
+			roleType: 'global' as const,
+			usedByUsers: 0,
+		};
+
+		beforeEach(async () => {
+			vi.spyOn(rolesApi, 'getRoles').mockResolvedValue({
+				global: [unlicensedAdmin],
+				project: [],
+				credential: [],
+				workflow: [],
+				secretsProviderConnection: [],
+			});
+			await rolesStore.fetchRoles();
+		});
+
+		it('keeps the role unavailable when the module is off', () => {
+			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(false);
+
+			expect(rolesStore.processedInstanceRoles[0].licensed).toBe(false);
+		});
+
+		it('makes the role available when the module is active', () => {
+			vi.spyOn(settingsStore, 'isModuleActive').mockImplementation(
+				(name: string) => name === 'fxr-users',
+			);
+
+			expect(rolesStore.processedInstanceRoles[0].licensed).toBe(true);
+		});
+	});
+
 	it('customInstanceRoles returns only non-system roles from processedInstanceRoles', async () => {
 		vi.spyOn(rolesApi, 'getRoles').mockResolvedValue({
 			global: [

@@ -161,6 +161,10 @@ const usersListActions = computed((): Array<UserAction<IUser>> => {
 const isAdvancedPermissionsEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.AdvancedPermissions],
 );
+// FXR: the fxr-users module lets an owner or admin give the Admin role without a license.
+const canAssignAdminRole = computed(
+	() => isAdvancedPermissionsEnabled.value || settingsStore.isModuleActive('fxr-users') === true,
+);
 
 const userRoles = computed((): Array<{ value: string; label: string; disabled?: boolean }> => {
 	return [
@@ -176,7 +180,7 @@ const userRoles = computed((): Array<{ value: string; label: string; disabled?: 
 		{
 			value: ROLE.Admin,
 			label: i18n.baseText('auth.roles.admin'),
-			disabled: !isAdvancedPermissionsEnabled.value,
+			disabled: !canAssignAdminRole.value,
 		},
 		...rolesStore.customInstanceRoles.map((role) => ({
 			value: role.slug,
@@ -481,7 +485,7 @@ const onSearch = (value: string) => {
 				@click:button="goToUpgrade"
 			/>
 		</div>
-		<N8nNotice v-if="!isAdvancedPermissionsEnabled">
+		<N8nNotice v-if="!canAssignAdminRole">
 			<I18nT keypath="settings.users.advancedPermissions.warning" scope="global">
 				<template #link>
 					<N8nLink

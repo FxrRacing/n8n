@@ -31,6 +31,10 @@ The script is safe to run again:
   the first run. After that it reads them back from the app. The encryption key never changes.
 - **Image and modules**: after the first run they come from the running app, so the script does
   not undo a deploy from GitHub Actions. Set `IMAGE_TAG` or `ENABLED_MODULES` to override.
+- **Sign-up code**: `fxr-signup` lets a person create an account with a code. Set `SIGNUP_CODE`
+  (and `SIGNUP_ALLOWED_DOMAINS`, for example `fxrracing.com`) to turn it on or to change the
+  code. After that the script reads both back from the app. The module must also be in
+  `ENABLED_MODULES`.
 
 A branch that builds images needs its own sign-in to Azure. Add it one time for each branch:
 

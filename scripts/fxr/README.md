@@ -87,3 +87,8 @@ same image and share the `n8n-encryption-key` secret. The pipeline deploys both 
   the image; n8n loads them via `N8N_CUSTOM_EXTENSIONS`. First one: `netsuite` (SuiteTalk REST,
   SuiteQL, raw requests, Token-Based Auth). Local dev: see DEVELOPING.md.
 - fxr-sso spec: see SPEC-fxr-sso.md
+- Accounts and roles: production creates accounts through `fxr-sso`. Staging has no email and
+  no SSO, so it uses `fxr-signup`: a person creates an account with a sign-up code
+  (`FXR_SIGNUP_CODE`, see `fxr/infra/n8n/README.md`). `fxr-users` lets an owner or admin change a
+  user between Member and Admin in Settings → Users. Each module has a README in
+  `packages/modules/fxr/backend/src/`.

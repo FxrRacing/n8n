@@ -130,6 +130,10 @@ const formConfig: IFormBoxConfig = reactive({
 	buttonText: locale.baseText('auth.signin'),
 	redirectText: locale.baseText('forgotPassword'),
 	redirectLink: '/forgot-password',
+	// FXR: the fxr-signup module lets a person create their own account.
+	...(settingsStore.isModuleActive('fxr-signup') && {
+		secondaryButtonText: locale.baseText('auth.fxrSignup.link'),
+	}),
 	inputs: [
 		{
 			name: 'emailOrLdapLoginId',
@@ -167,6 +171,10 @@ const onMFASubmitted = async (form: MfaCodeOrMfaRecoveryCode) => {
 		mfaCode: form.mfaCode,
 		mfaRecoveryCode: form.mfaRecoveryCode,
 	});
+};
+
+const onCreateAccountClick = () => {
+	void router.push({ name: VIEWS.FXR_SIGNUP });
 };
 
 const onEmailPasswordSubmitted = async (form: EmailOrLdapLoginIdAndPassword) => {
@@ -320,6 +328,7 @@ const cacheCredentials = (form: EmailOrLdapLoginIdAndPassword) => {
 				:form-loading="loading"
 				data-test-id="signin-form"
 				@submit="onEmailPasswordSubmitted"
+				@secondary-click="onCreateAccountClick"
 			/>
 		</template>
 		<MfaView

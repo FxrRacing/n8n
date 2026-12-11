@@ -948,3 +948,4 @@ export {
 	FXR_SSO_DEFAULT_ROLES,
 	type FxrSsoConfigResponse,
 } from './fxr/fxr-sso-config.dto';
+export { FxrSignupRequestDto } from './fxr/fxr-signup-request.dto';

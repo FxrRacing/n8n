@@ -14,7 +14,7 @@ import {
 import { BROWSER_ID_STORAGE_KEY } from '@n8n/constants';
 import { PERSONALIZATION_MODAL_KEY } from '@n8n/frontend-constants/users';
 import type { AssignableGlobalRole } from '@n8n/permissions';
-import { ResponseError } from '@n8n/rest-api-client';
+import { makeRestApiRequest, ResponseError } from '@n8n/rest-api-client';
 import * as cloudApi from '@n8n/rest-api-client/api/cloudPlans';
 import * as mfaApi from '@n8n/rest-api-client/api/mfa';
 import * as ssoApi from '@n8n/rest-api-client/api/sso';
@@ -483,7 +483,18 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 	};
 
 	const updateGlobalRole = async ({ id, newRoleName }: UpdateGlobalRolePayload) => {
-		await usersApi.updateGlobalRole(rootStore.restApiContext, { id, newRoleName });
+		// FXR: the fxr-users module changes a user between Member and Admin when it is active.
+		// Other roles stay with the licensed upstream endpoint.
+		if (
+			settingsStore.isModuleActive('fxr-users') &&
+			(newRoleName === ROLE.Member || newRoleName === ROLE.Admin)
+		) {
+			await makeRestApiRequest(rootStore.restApiContext, 'PATCH', `/fxr-users/${id}/role`, {
+				newRoleName,
+			});
+		} else {
+			await usersApi.updateGlobalRole(rootStore.restApiContext, { id, newRoleName });
+		}
 		await fetchUsers({ filter: { ids: [id] } });
 	};
 
