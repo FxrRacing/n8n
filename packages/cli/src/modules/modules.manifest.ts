@@ -34,6 +34,17 @@ export const packagedModules: PackagedModules = {
 	'fxr-projects': async () => await import('@n8n/backend-module-fxr/fxr-projects/module'),
 	'fxr-sharing': async () => await import('@n8n/backend-module-fxr/fxr-sharing/module'),
 	'fxr-variables': async () => await import('@n8n/backend-module-fxr/fxr-variables/module'),
+	'fxr-signup': async () => await import('@n8n/backend-module-fxr/fxr-signup/module'),
+	'fxr-users': async () => {
+		const { FxrUserRoleChanger } = await import('@n8n/backend-module-fxr');
+		const { UserService } = await import('@/services/user.service.js');
+		Container.set(FxrUserRoleChanger, {
+			changeGlobalRole: async (actor, targetUserId, payload) => {
+				await Container.get(UserService).changeGlobalRole(actor, targetUserId, payload);
+			},
+		});
+		return await import('@n8n/backend-module-fxr/fxr-users/module');
+	},
 	'fxr-sso': async () => {
 		const { FxrSsoSessionIssuer } = await import('@n8n/backend-module-fxr');
 		const { AuthService } = await import('@/auth/auth.service.js');

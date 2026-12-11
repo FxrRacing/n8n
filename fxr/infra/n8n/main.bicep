@@ -38,6 +38,13 @@ param encryptionKey string
 @secure()
 param redisPassword string
 
+@description('Code a person must enter to create an account through fxr-signup. Empty leaves sign-up off.')
+@secure()
+param signupCode string = ''
+
+@description('Comma-separated email domains that can sign up through fxr-signup. Empty allows any.')
+param signupAllowedDomains string = ''
+
 var prefix = 'n8n-${environmentName}'
 var appName = '${prefix}-app'
 var workerName = '${prefix}-worker'
@@ -228,7 +235,8 @@ var appSecrets = concat(
     { name: 'pg-password', value: postgresPassword }
     { name: 'n8n-encryption-key', value: encryptionKey }
   ],
-  queueMode ? [{ name: 'redis-password', value: redisPassword }] : []
+  queueMode ? [{ name: 'redis-password', value: redisPassword }] : [],
+  empty(signupCode) ? [] : [{ name: 'fxr-signup-code', value: signupCode }]
 )
 
 var sharedEnv = concat(
@@ -256,7 +264,13 @@ var sharedEnv = concat(
         { name: 'QUEUE_BULL_PREFIX', value: '{n8n}' }
         { name: 'OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS', value: 'true' }
       ]
-    : []
+    : [],
+  empty(signupCode)
+    ? []
+    : [
+        { name: 'FXR_SIGNUP_CODE', secretRef: 'fxr-signup-code' }
+        { name: 'FXR_SIGNUP_ALLOWED_DOMAINS', value: signupAllowedDomains }
+      ]
 )
 
 // n8n serves these on port 5678 in the main app, and in the worker when

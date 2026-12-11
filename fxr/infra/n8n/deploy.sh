@@ -38,6 +38,8 @@ if app_exists; then
   PG_PASSWORD="$(app_secret pg-password)"
   ENCRYPTION_KEY="$(app_secret n8n-encryption-key)"
   REDIS_PASSWORD="$(app_secret redis-password)"
+  SIGNUP_CODE="${SIGNUP_CODE:-$(app_secret fxr-signup-code)}"
+  SIGNUP_ALLOWED_DOMAINS="${SIGNUP_ALLOWED_DOMAINS:-$(app_env "$APP" "$RG" FXR_SIGNUP_ALLOWED_DOMAINS)}"
   CURRENT_IMAGE="$(az containerapp show -g "$RG" -n "$APP" --query "properties.template.containers[0].image" -o tsv)"
   IMAGE_TAG="${IMAGE_TAG:-${CURRENT_IMAGE##*:}}"
   ENABLED_MODULES="${ENABLED_MODULES:-$(app_env "$APP" "$RG" N8N_ENABLED_MODULES)}"
@@ -73,7 +75,9 @@ cat > "$params" <<JSON
     "deployPrincipalId": { "value": "$DEPLOY_PRINCIPAL_ID" },
     "postgresPassword": { "value": "$PG_PASSWORD" },
     "encryptionKey": { "value": "$ENCRYPTION_KEY" },
-    "redisPassword": { "value": "$REDIS_PASSWORD" }
+    "redisPassword": { "value": "$REDIS_PASSWORD" },
+    "signupCode": { "value": "${SIGNUP_CODE:-}" },
+    "signupAllowedDomains": { "value": "${SIGNUP_ALLOWED_DOMAINS:-}" }
   }
 }
 JSON

@@ -5,6 +5,7 @@ import { Service } from '@n8n/di';
 import { ForbiddenError } from '@n8n/errors';
 import * as client from 'openid-client';
 
+import { emailDomainAllowed } from '../common/email-domain';
 import { FxrSsoSettingsService, type FxrSsoEffectiveConfig } from './fxr-sso-settings.service';
 
 const PROVIDER_TYPE = 'oidc' as const;
@@ -40,16 +41,7 @@ export function toOAuthError(error: unknown): { code: string; description?: stri
 	};
 }
 
-/** Pure helpers, exported for tests. */
-export function emailDomainAllowed(email: string, allowedDomains: string): boolean {
-	const allowed = allowedDomains
-		.split(',')
-		.map((d) => d.trim().toLowerCase())
-		.filter(Boolean);
-	if (allowed.length === 0) return true;
-	const domain = email.split('@')[1]?.toLowerCase() ?? '';
-	return allowed.includes(domain);
-}
+export { emailDomainAllowed };
 
 /** A claim is only usable when the provider sent it as a string. */
 const stringClaim = (value: unknown) => (typeof value === 'string' ? value : '');

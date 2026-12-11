@@ -58,8 +58,15 @@ export const useRolesStore = defineStore('roles', () => {
 		() => new Map(globalRoleOrder.value.map((role, idx) => [role, idx])),
 	);
 
+	// FXR: when the fxr-users module is active, the built-in Admin role can be given to a user
+	// without a license. The users store sends that change to the module.
 	const processedInstanceRoles = computed<AllRolesMap['global']>(() =>
 		roles.value.global
+			.map((role) =>
+				settingsStore.isModuleActive('fxr-users') && role.slug === 'global:admin'
+					? { ...role, licensed: true }
+					: role,
+			)
 			.filter(
 				(role) =>
 					!isReservedGlobalRole(role.slug) &&
