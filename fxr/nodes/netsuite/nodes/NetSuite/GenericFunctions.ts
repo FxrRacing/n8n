@@ -375,8 +375,15 @@ export async function netsuiteApiRequestAllItems(
 }
 
 // ---------------------------------------------------------------------------
-// Saved Search (via RESTlet, see suitescript/savedSearchRestlet.js)
+// Saved Search
 // ---------------------------------------------------------------------------
+//
+// NetSuite 2026.2 adds saved searches to REST web services:
+//   GET /services/rest/query/v1/savedsearch/{internal ID or script ID}/result
+// This endpoint runs the search as saved. It cannot add criteria. Runs without Additional
+// Filters use this endpoint, so NetSuite needs no script. Runs with Additional Filters use the
+// RESTlet in suitescript/savedSearchRestlet.js. The rows differ: REST uses field IDs as keys,
+// and the RESTlet uses column labels as keys.
 
 export interface SavedSearchPage {
 	results: IDataObject[];
@@ -385,17 +392,84 @@ export interface SavedSearchPage {
 	total: number;
 }
 
-/** Run a saved search through the deployed RESTlet, paging until `maxItems` or the end. */
+export interface SavedSearchOptions {
+	pageSize?: number;
+	maxItems?: number;
+	filters?: IDataObject[];
+}
+
+/** Path of the REST web services endpoint that runs a saved search. */
+export function savedSearchResultPath(searchId: string): string {
+	return `/services/rest/query/v1/savedsearch/${encodeURIComponent(searchId)}/result`;
+}
+
+/** Runs a saved search through REST web services. Runs with Additional Filters use the RESTlet. */
 export async function runSavedSearch(
 	this: NetSuiteContext,
 	searchId: string,
-	options: { pageSize?: number; maxItems?: number; filters?: IDataObject[] } = {},
+	options: SavedSearchOptions = {},
+): Promise<IDataObject[]> {
+	const id = searchId.trim();
+	if (!id) {
+		throw new NodeOperationError(this.getNode(), 'Search ID is required');
+	}
+
+	const filters = options.filters ?? [];
+	return filters.length > 0
+		? await runSavedSearchViaRestlet.call(this, id, { ...options, filters })
+		: await runSavedSearchViaRest.call(this, id, options);
+}
+
+/**
+ * Pages through the REST saved search result until `maxItems` or the last page.
+ * A `maxItems` smaller than one page gets one request of that size. Other runs request full
+ * pages, so each offset is a multiple of the limit. The function trims extra rows at the end.
+ * An unexpected offset in a response stops the run, so no rows repeat or go missing.
+ */
+export async function runSavedSearchViaRest(
+	this: NetSuiteContext,
+	searchId: string,
+	options: Pick<SavedSearchOptions, 'pageSize' | 'maxItems'> = {},
+): Promise<IDataObject[]> {
+	const { maxItems } = options;
+	const pageSize = Math.min(Math.max(Math.floor(options.pageSize ?? 1000), 1), 1000);
+	const limit = maxItems !== undefined && maxItems < pageSize ? maxItems : pageSize;
+	const path = savedSearchResultPath(searchId);
+	const results: IDataObject[] = [];
+	let offset = 0;
+
+	while (true) {
+		const response = await netsuiteApiRequest.call(this, 'GET', path, undefined, { limit, offset });
+
+		if (typeof response.offset === 'number' && response.offset !== offset) {
+			throw new NodeOperationError(
+				this.getNode(),
+				`NetSuite returned offset ${response.offset} for saved search "${searchId}", but the node requested offset ${offset}. The run stopped to prevent duplicate or missing rows.`,
+			);
+		}
+
+		const pageItems = (response.items as IDataObject[] | undefined) ?? [];
+		results.push(...pageItems);
+		offset += pageItems.length;
+
+		if (maxItems !== undefined && results.length >= maxItems) break;
+		if (response.hasMore !== true || pageItems.length === 0) break;
+	}
+
+	return maxItems !== undefined ? results.slice(0, maxItems) : results;
+}
+
+/** Runs a saved search with Additional Filters through the deployed RESTlet. Pages until `maxItems` or the last page. */
+export async function runSavedSearchViaRestlet(
+	this: NetSuiteContext,
+	searchId: string,
+	options: SavedSearchOptions = {},
 ): Promise<IDataObject[]> {
 	const { restletScriptId, restletDeployId } = await getAccountSettings.call(this);
 	if (!restletScriptId) {
 		throw new NodeOperationError(
 			this.getNode(),
-			'Saved Search requires the RESTlet Script ID on the NetSuite credential. Deploy suitescript/savedSearchRestlet.js and fill in its script and deployment IDs.',
+			'Additional Filters need the FXR RESTlet, but the NetSuite credential has no RESTlet Script ID. Deploy suitescript/savedSearchRestlet.js and enter its script and deployment IDs on the credential. To run the search as saved, set Additional Filters to [].',
 		);
 	}
 
