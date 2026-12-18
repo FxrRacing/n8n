@@ -10,7 +10,7 @@ No runtime dependencies.
 | Resource | Operations |
 |----------|-----------|
 | **Record** | Create, Get, Get Many (REST `q` filters, pagination), Update, Delete. Sales Order, Customer, Item Fulfillment and Inventory Adjustment have a typed **Fields** form (with line items); every record type also accepts a raw **JSON** body. Custom record types supported. |
-| **Saved Search** | Run any saved search by script/internal ID, with optional extra filters, via the bundled RESTlet. |
+| **Saved Search** | Run a saved search by script ID or internal ID through REST web services (NetSuite 2026.2 or later). Optional extra filters use the bundled RESTlet. |
 | **SuiteQL** | Execute SuiteQL with automatic pagination. |
 | **Raw Request** | Signed request to any `/services/rest/...` endpoint. |
 
@@ -40,17 +40,31 @@ Both nodes offer two credential types.
 1. Generate a key pair:
    `openssl req -x509 -newkey rsa:4096 -sha256 -keyout key.pem -out cert.pem -nodes -days 730`
 2. Setup → Integration → Manage Integrations → New: check *OAuth 2.0* → *Client Credentials
-   (Machine to Machine) Grant*, scope *REST Web Services* (and *RESTlets* for saved searches). Copy
-   the client ID.
+   (Machine to Machine) Grant*, scope *REST Web Services* (and *RESTlets* for saved searches with
+   extra filters). Copy the client ID.
 3. Setup → Integration → OAuth 2.0 Client Credentials Setup → Create New: pick the integration,
    a user and role, upload `cert.pem`. Copy the Certificate ID.
 4. In n8n, paste `key.pem` into the credential's Private Key field.
 
 Tokens are cached in memory and refreshed 30 seconds before expiry.
 
-## Saved Search RESTlet (one-time setup)
+## Saved Searches
 
-Saved searches aren't exposed through SuiteTalk REST, so the node calls a small RESTlet:
+When **Additional Filters** is `[]`, the node calls the REST web services endpoint
+`GET /services/rest/query/v1/savedsearch/{id}/result`. NetSuite 2026.2 added this endpoint. You do
+not need to deploy a script in NetSuite.
+
+- NetSuite runs the search as saved. The criteria, filters and sorting come from the saved search.
+- Sort the search by a stable column, for example Internal ID. Without a stable sort, records that
+  change during a run can cause duplicate or missing rows.
+- Make sure that the credential's role can see the search. Make the search Public, or add the role to
+  its Audience.
+- Each row uses field IDs as keys. List and record fields are `{ id, refName }` objects.
+
+### RESTlet for Additional Filters (one-time setup)
+
+REST web services cannot add criteria to a saved search. Runs with Additional Filters call a small
+RESTlet:
 
 1. Customization → Scripting → Scripts → New → upload `suitescript/savedSearchRestlet.js`.
 2. Create Script Record (RESTlet), then Deploy. Set status *Released*, audience = the role used by
@@ -58,7 +72,8 @@ Saved searches aren't exposed through SuiteTalk REST, so the node calls a small 
 3. Copy the **Script ID** (e.g. `customscript_fxr_saved_search`) and **Deployment ID** into the
    NetSuite credential.
 
-Results come back one row per result: `{ id, recordType, <column>: value | { value, text } }`.
+The RESTlet returns one row for each result. Each row uses column labels as keys:
+`{ id, recordType, <column>: value | { value, text } }`.
 
 ## Notes
 
