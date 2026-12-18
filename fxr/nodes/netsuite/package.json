@@ -1,7 +1,7 @@
 {
 	"name": "n8n-nodes-fxr-netsuite",
-	"version": "0.2.0",
-	"description": "n8n community nodes for NetSuite: SuiteTalk REST records (typed fields or JSON), SuiteQL, Saved Searches via RESTlet, raw requests, and a polling trigger. Token-Based Auth or OAuth 2.0 M2M.",
+	"version": "0.3.0",
+	"description": "n8n community nodes for NetSuite: SuiteTalk REST records (typed fields or JSON), SuiteQL, Saved Searches (REST web services, or a RESTlet for extra filters), raw requests, and a polling trigger. Token-Based Auth or OAuth 2.0 M2M.",
 	"keywords": [
 		"n8n-community-node-package",
 		"netsuite",

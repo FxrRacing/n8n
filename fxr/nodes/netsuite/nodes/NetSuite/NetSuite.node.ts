@@ -316,7 +316,8 @@ export class NetSuite implements INodeType {
 					{
 						name: 'Run',
 						value: 'run',
-						description: 'Run a saved search through the FXR RESTlet',
+						description:
+							'Run a saved search through REST web services. Runs with Additional Filters use the FXR RESTlet.',
 						action: 'Run a saved search',
 					},
 				],
@@ -357,7 +358,7 @@ export class NetSuite implements INodeType {
 				displayOptions: { show: { resource: ['savedSearch'] } },
 				placeholder: '[["status", "anyof", "SalesOrd:B"], ["trandate", "onorafter", "today"]]',
 				description:
-					'Array of [fieldName, operator, ...values] triples appended to the saved search filters',
+					'Array of [fieldName, operator, ...values] triples to add to the saved search filters. Keep [] to run the search as saved through REST web services. Filters need the FXR RESTlet on the credential. With filters, each row uses column labels as keys, not field IDs.',
 			},
 
 			// ----------------------------------
