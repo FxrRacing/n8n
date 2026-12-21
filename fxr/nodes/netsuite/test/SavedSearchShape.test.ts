@@ -20,6 +20,9 @@ const restRow = (overrides: IDataObject = {}): IDataObject => ({
 	...overrides,
 });
 
+const entered = { keys: 'headings', headingSource: 'entered' } as const;
+const fromRestlet = { keys: 'headings', headingSource: 'restlet' } as const;
+
 const HEADINGS = [
 	'Internal ID',
 	'Display Name',
@@ -75,10 +78,7 @@ describe('shapeRestSavedSearchRows with field IDs', () => {
 
 describe('shapeRestSavedSearchRows with entered headings', () => {
 	it('keys the values by the entered headings, in column order', () => {
-		const [row] = shapeRestSavedSearchRows([restRow()], {
-			keys: 'enteredHeadings',
-			headings: HEADINGS,
-		});
+		const [row] = shapeRestSavedSearchRows([restRow()], { ...entered, headings: HEADINGS });
 
 		expect(row).toEqual({
 			'Internal ID': '296376',
@@ -97,7 +97,7 @@ describe('shapeRestSavedSearchRows with entered headings', () => {
 		const headings = [...HEADINGS];
 		headings[6] = 'Parent/Child/NonMatrix';
 
-		const [row] = shapeRestSavedSearchRows([restRow()], { keys: 'enteredHeadings', headings });
+		const [row] = shapeRestSavedSearchRows([restRow()], { ...entered, headings });
 
 		expect(row['Parent/Child/NonMatrix']).toBe('Child');
 		expect(row['Parent/Child/NonMatrix (2)']).toBe('FXR');
@@ -105,24 +105,58 @@ describe('shapeRestSavedSearchRows with entered headings', () => {
 
 	it('stops when the number of headings does not match the number of columns', () => {
 		const tooFew = () =>
-			shapeRestSavedSearchRows([restRow()], {
-				keys: 'enteredHeadings',
-				headings: HEADINGS.slice(0, 7),
-			});
+			shapeRestSavedSearchRows([restRow()], { ...entered, headings: HEADINGS.slice(0, 7) });
 		const tooMany = () =>
-			shapeRestSavedSearchRows([restRow()], {
-				keys: 'enteredHeadings',
-				headings: [...HEADINGS, 'Extra'],
-			});
+			shapeRestSavedSearchRows([restRow()], { ...entered, headings: [...HEADINGS, 'Extra'] });
 
-		expect(tooFew).toThrow('The saved search has 8 columns, but Column Headings has 7 headings.');
-		expect(tooMany).toThrow('The saved search has 8 columns, but Column Headings has 9 headings.');
+		expect(tooFew).toThrow(
+			'NetSuite returned values for 8 columns, but Column Headings has 7 headings. Enter one heading for each column, in column order.',
+		);
+		expect(tooFew).not.toThrow(/last columns are empty/);
+		expect(tooMany).toThrow(
+			'NetSuite returned values for 8 columns, but Column Headings has 9 headings. Enter one heading for each column, in column order. If the last columns are empty in all rows of this run, set Column Names to Saved Search Headings.',
+		);
+	});
+
+	it('stops when NetSuite returns no column positions', () => {
+		const run = () =>
+			shapeRestSavedSearchRows([{ internalid: '21' }], { ...entered, headings: ['Internal ID'] });
+
+		expect(run).toThrow(/did not return the column positions/);
+	});
+});
+
+describe('shapeRestSavedSearchRows with headings from the RESTlet', () => {
+	it('keys the values by the headings, in column order', () => {
+		const [row] = shapeRestSavedSearchRows([restRow()], { ...fromRestlet, headings: HEADINGS });
+
+		expect(Object.keys(row)).toEqual(HEADINGS);
+		expect(row.VariantID).toBe('46768163979308');
+	});
+
+	it('gives null to the last columns when no row of the run has a value for them', () => {
+		const headings = [...HEADINGS, 'Shopify Tags', 'Feature Description'];
+
+		const [row] = shapeRestSavedSearchRows([restRow()], { ...fromRestlet, headings });
+
+		expect(Object.keys(row)).toEqual(headings);
+		expect(row['Shopify Tags']).toBeNull();
+		expect(row['Feature Description']).toBeNull();
+	});
+
+	it('stops when a column has no heading, so no heading goes on the wrong column', () => {
+		const run = () =>
+			shapeRestSavedSearchRows([restRow()], { ...fromRestlet, headings: HEADINGS.slice(0, 7) });
+
+		expect(run).toThrow(
+			'NetSuite returned a value for column 8, but the headings RESTlet returned 7 headings.',
+		);
 	});
 
 	it('stops when NetSuite returns no column positions', () => {
 		const run = () =>
 			shapeRestSavedSearchRows([{ internalid: '21' }], {
-				keys: 'enteredHeadings',
+				...fromRestlet,
 				headings: ['Internal ID'],
 			});
 
@@ -133,11 +167,8 @@ describe('shapeRestSavedSearchRows with entered headings', () => {
 describe('shapeRestSavedSearchRows values', () => {
 	it('returns list values as display text, internal ID, or both', () => {
 		const shape = (listValues: 'text' | 'id' | 'both') =>
-			shapeRestSavedSearchRows([restRow()], {
-				keys: 'enteredHeadings',
-				headings: HEADINGS,
-				listValues,
-			})[0].Currency;
+			shapeRestSavedSearchRows([restRow()], { ...entered, headings: HEADINGS, listValues })[0]
+				.Currency;
 
 		expect(shape('text')).toBe('CAN');
 		expect(shape('id')).toBe('1');
@@ -148,19 +179,14 @@ describe('shapeRestSavedSearchRows values', () => {
 		const second = restRow();
 		delete second['formulatext[6]'];
 
-		const rows = shapeRestSavedSearchRows([restRow(), second], {
-			keys: 'enteredHeadings',
-			headings: HEADINGS,
-		});
+		const rows = shapeRestSavedSearchRows([restRow(), second], { ...entered, headings: HEADINGS });
 
 		expect(Object.keys(rows[1])).toEqual(HEADINGS);
 		expect(rows[1].Vendor).toBeNull();
 	});
 
 	it('returns no rows for an empty result', () => {
-		expect(shapeRestSavedSearchRows([], { keys: 'enteredHeadings', headings: HEADINGS })).toEqual(
-			[],
-		);
+		expect(shapeRestSavedSearchRows([], { ...entered, headings: HEADINGS })).toEqual([]);
 	});
 });
 

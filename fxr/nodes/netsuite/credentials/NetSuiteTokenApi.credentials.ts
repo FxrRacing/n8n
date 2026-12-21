@@ -56,22 +56,22 @@ export class NetSuiteTokenApi implements ICredentialType {
 			description: 'Token secret of the Access Token',
 		},
 		{
-			displayName: 'Saved Search RESTlet Script ID',
+			displayName: 'Saved Search Headings RESTlet Script ID',
 			name: 'restletScriptId',
 			type: 'string',
 			default: '',
-			placeholder: 'e.g. customscript_fxr_saved_search',
+			placeholder: 'e.g. customscript_fxr_rl_saved_search_headings',
 			description:
-				'Only for saved searches with Column Names set to Headings From the RESTlet, or with Additional Filters. Other saved search runs use REST web services. Script ID of the deployed RESTlet from suitescript/savedSearchRestlet.js in this package.',
+				'Only for saved searches with Column Names set to Saved Search Headings. Script ID of the deployed RESTlet from suitescript/savedSearchHeadingsRestlet.js in this package. The RESTlet returns only the column headings. The values come from REST web services.',
 		},
 		{
-			displayName: 'Saved Search RESTlet Deployment ID',
+			displayName: 'Saved Search Headings RESTlet Deployment ID',
 			name: 'restletDeployId',
 			type: 'string',
 			default: '1',
-			placeholder: 'e.g. 1 or customdeploy_ns_saved_search',
+			placeholder: 'e.g. 1 or customdeploy_fxr_rl_saved_search_headings',
 			description:
-				'Only for saved searches with Headings From the RESTlet or Additional Filters. Deployment ID of the RESTlet (the value after &deploy= in its external URL).',
+				'Only for saved searches with Saved Search Headings. Deployment ID of the headings RESTlet (the value after &deploy= in its external URL).',
 		},
 	];
 }
