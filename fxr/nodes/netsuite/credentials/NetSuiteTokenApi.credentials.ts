@@ -62,7 +62,7 @@ export class NetSuiteTokenApi implements ICredentialType {
 			default: '',
 			placeholder: 'e.g. customscript_fxr_saved_search',
 			description:
-				'Needed for saved searches that use column headings (the default) or Additional Filters. Runs with field IDs use REST web services. Script ID of the deployed RESTlet from suitescript/savedSearchRestlet.js in this package.',
+				'Only for saved searches with Column Names set to Headings From the RESTlet, or with Additional Filters. Other saved search runs use REST web services. Script ID of the deployed RESTlet from suitescript/savedSearchRestlet.js in this package.',
 		},
 		{
 			displayName: 'Saved Search RESTlet Deployment ID',
@@ -71,7 +71,7 @@ export class NetSuiteTokenApi implements ICredentialType {
 			default: '1',
 			placeholder: 'e.g. 1 or customdeploy_ns_saved_search',
 			description:
-				'Needed for saved searches that use column headings or Additional Filters. Deployment ID of the RESTlet (the value after &deploy= in its external URL).',
+				'Only for saved searches with Headings From the RESTlet or Additional Filters. Deployment ID of the RESTlet (the value after &deploy= in its external URL).',
 		},
 	];
 }

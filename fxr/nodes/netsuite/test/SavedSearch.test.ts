@@ -166,13 +166,14 @@ describe('runSavedSearch with field IDs (REST web services)', () => {
 		const run = runSavedSearch.call(context, 'customsearch_open_orders', { ...fieldIds, filters });
 
 		await expect(run).rejects.toThrow(
-			/Additional Filters need Column Names set to Saved Search Headings/,
+			/Additional Filters need Column Names set to Headings From the RESTlet/,
 		);
 		expect(calls).toHaveLength(0);
 	});
 });
 
-describe('runSavedSearch with headings (the RESTlet, the default)', () => {
+describe('runSavedSearch with Headings From the RESTlet (opt-in)', () => {
+	const fromRestlet = { keys: 'headings' } as const;
 	const filters = [['status', 'anyof', 'SalesOrd:B']] as unknown as IDataObject[];
 	const restlet = {
 		restletScriptId: 'customscript_fxr_rl_saved_search',
@@ -186,7 +187,7 @@ describe('runSavedSearch with headings (the RESTlet, the default)', () => {
 		Currency: 'CAN',
 	});
 
-	it('uses the RESTlet by default and keeps the heading keys in column order', async () => {
+	it('posts to the RESTlet and keeps the heading keys in column order', async () => {
 		const { context, calls } = mockContext(
 			[
 				{
@@ -207,7 +208,7 @@ describe('runSavedSearch with headings (the RESTlet, the default)', () => {
 			restlet,
 		);
 
-		const result = await runSavedSearch.call(context, 'customsearch10788');
+		const result = await runSavedSearch.call(context, 'customsearch10788', fromRestlet);
 
 		expect(result).toEqual([headingRow('1'), headingRow('2')]);
 		expect(Object.keys(result[0])).toEqual(['Internal ID', 'Display Name', 'Currency']);
@@ -254,7 +255,10 @@ describe('runSavedSearch with headings (the RESTlet, the default)', () => {
 			restlet,
 		);
 
-		const result = await runSavedSearch.call(context, 'customsearch10788', { maxItems: 2 });
+		const result = await runSavedSearch.call(context, 'customsearch10788', {
+			...fromRestlet,
+			maxItems: 2,
+		});
 
 		expect(result).toEqual([headingRow('1'), headingRow('2')]);
 		expect(calls).toHaveLength(1);
@@ -263,12 +267,81 @@ describe('runSavedSearch with headings (the RESTlet, the default)', () => {
 	it('explains that headings need the RESTlet when the credential has none', async () => {
 		const { context, calls } = mockContext([]);
 
-		const run = runSavedSearch.call(context, 'customsearch10788');
+		const run = runSavedSearch.call(context, 'customsearch10788', fromRestlet);
 
 		await expect(run).rejects.toThrow(NodeOperationError);
 		await expect(run).rejects.toThrow(
-			/Saved search headings and Additional Filters need the FXR RESTlet.*set Column Names to Field IDs/,
+			/Headings From the RESTlet and Additional Filters need the FXR RESTlet.*set Column Names to Field IDs or to Headings You Enter/,
 		);
+		expect(calls).toHaveLength(0);
+	});
+});
+
+describe('runSavedSearch defaults (no RESTlet)', () => {
+	const restRow = (): IDataObject => ({
+		links: [],
+		'displayname[1]': '263397-0570-36',
+		'formulatext[3]': 'FXR',
+		'internalid[0]': { links: [], id: '296376', refName: '296376' },
+		'pricing.currency[2]': { links: [], id: '1', refName: 'CAN' },
+	});
+
+	it('uses REST web services by default and needs no RESTlet on the credential', async () => {
+		const { context, calls } = mockContext([page(0, [restRow()], false, 1)]);
+
+		const result = await runSavedSearch.call(context, 'customsearch_open_orders');
+
+		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+			`GET ${REST_URL}?limit=1000&offset=0`,
+		]);
+		expect(result).toEqual([
+			{
+				internalid: '296376',
+				displayname: '263397-0570-36',
+				'pricing.currency': 'CAN',
+				formulatext: 'FXR',
+			},
+		]);
+	});
+
+	it('applies the entered headings to the REST rows, in column order', async () => {
+		const { context } = mockContext([page(0, [restRow()], false, 1)]);
+
+		const result = await runSavedSearch.call(context, 'customsearch_open_orders', {
+			keys: 'enteredHeadings',
+			headings: ['Internal ID', 'Display Name', 'Currency', 'Vendor'],
+			listValues: 'id',
+		});
+
+		expect(result).toEqual([
+			{ 'Internal ID': '296376', 'Display Name': '263397-0570-36', Currency: '1', Vendor: 'FXR' },
+		]);
+		expect(Object.keys(result[0])).toEqual(['Internal ID', 'Display Name', 'Currency', 'Vendor']);
+	});
+
+	it('reports a heading count that does not match the columns as a node error', async () => {
+		const { context } = mockContext([page(0, [restRow()], false, 1)]);
+
+		const run = runSavedSearch.call(context, 'customsearch_open_orders', {
+			keys: 'enteredHeadings',
+			headings: ['Internal ID', 'Display Name'],
+		});
+
+		await expect(run).rejects.toThrow(NodeOperationError);
+		await expect(run).rejects.toThrow(
+			'The saved search has 4 columns, but Column Headings has 2 headings.',
+		);
+	});
+
+	it('asks for the headings before it calls NetSuite when Column Headings is empty', async () => {
+		const { context, calls } = mockContext([]);
+
+		const run = runSavedSearch.call(context, 'customsearch_open_orders', {
+			keys: 'enteredHeadings',
+			headings: [],
+		});
+
+		await expect(run).rejects.toThrow(/Enter the column headings of the saved search/);
 		expect(calls).toHaveLength(0);
 	});
 });
