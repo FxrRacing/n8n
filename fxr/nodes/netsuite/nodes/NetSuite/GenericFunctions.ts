@@ -380,33 +380,26 @@ export async function netsuiteApiRequestAllItems(
 //
 // NetSuite 2026.2 adds saved searches to REST web services:
 //   GET /services/rest/query/v1/savedsearch/{internal ID or script ID}/result
-// REST keys each value by field ID and column position, for example formulatext[18], and sorts the
-// keys alphabetically. It cannot return the column headings or add criteria. The node puts the
-// values back in column order and names them with field IDs or with headings that the user enters,
-// so NetSuite needs no script. Only headings from NetSuite and Additional Filters use the RESTlet in
-// suitescript/savedSearchRestlet.js.
+// REST returns all values. It keys each value by field ID and column position, for example
+// formulatext[18], and sorts the keys alphabetically. REST cannot return the column headings, so
+// the headings come from one of these sources:
+//   - The headings RESTlet in suitescript/savedSearchHeadingsRestlet.js. It returns only the
+//     headings. It does not run the search, and it returns no values.
+//   - Headings that the user enters.
+//   - No source: the keys are field IDs.
+// The node puts the values back in column order and attaches the headings by column position.
 
-/**
- * Row keys: field IDs (REST), headings that the user enters (REST), or the column headings that
- * the RESTlet returns.
- */
-export type SavedSearchKeys = 'fieldIds' | 'enteredHeadings' | 'headings';
+/** Row keys: the headings from the RESTlet, the headings that the user enters, or field IDs. */
+export type SavedSearchKeys = 'headings' | 'enteredHeadings' | 'fieldIds';
 
 /** List and record fields as display text, internal ID, or { value, text }. */
 export type SavedSearchListValues = 'text' | 'id' | 'both';
 
-export interface SavedSearchPage {
-	columns?: string[];
-	results: IDataObject[];
-	pageIndex: number;
-	pageCount: number;
-	total: number;
-}
-
 export interface SavedSearchOptions {
 	pageSize?: number;
 	maxItems?: number;
-	filters?: IDataObject[];
+	/** Rows to skip before the first row of the run. Use it with maxItems to export in chunks. */
+	startOffset?: number;
 	keys?: SavedSearchKeys;
 	/** The headings for `enteredHeadings`, in column order. */
 	headings?: string[];
@@ -450,6 +443,10 @@ function isListValue(value: RowValue): value is IDataObject {
 	);
 }
 
+function isStringArray(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
 /** REST returns list and record fields as { links, id, refName }. */
 function toListValue(value: RowValue | undefined, listValues: SavedSearchListValues): RowValue {
 	if (value === undefined) return null;
@@ -462,15 +459,22 @@ function toListValue(value: RowValue | undefined, listValues: SavedSearchListVal
 }
 
 export interface RestRowShape {
-	keys: 'fieldIds' | 'enteredHeadings';
+	/** Field IDs, or the given headings in column order. */
+	keys: 'fieldIds' | 'headings';
 	headings?: string[];
+	/**
+	 * Where the headings come from. Entered headings must match the column count exactly, so a
+	 * list that is out of date stops the run. The RESTlet reads the live search, so its count is
+	 * the column count, and a column that has no values in these rows becomes null.
+	 */
+	headingSource?: 'entered' | 'restlet';
 	listValues?: SavedSearchListValues;
 }
 
 /**
  * Shapes saved search rows from REST web services. The values go back in column order. The keys
- * are the field IDs or the entered headings, and a key that occurs again gets a number. Every row
- * gets the same keys, and a value that a row does not have becomes null.
+ * are the field IDs or the headings, and a key that occurs again gets a number. Every row gets the
+ * same keys, and a value that a row does not have becomes null.
  */
 export function shapeRestSavedSearchRows(rows: IDataObject[], shape: RestRowShape): IDataObject[] {
 	if (rows.length === 0) return [];
@@ -489,9 +493,9 @@ export function shapeRestSavedSearchRows(rows: IDataObject[], shape: RestRowShap
 	}
 
 	if (!everyKeyHasPosition) {
-		if (shape.keys === 'enteredHeadings') {
+		if (shape.keys === 'headings') {
 			throw new Error(
-				'NetSuite did not return the column positions of this saved search, so the node cannot match the headings to the columns. Set Column Names to Field IDs, or to Headings From the RESTlet.',
+				'NetSuite did not return the column positions of this saved search, so the node cannot match the headings to the columns. Set Column Names to Field IDs.',
 			);
 		}
 		return rows.map((row) => {
@@ -504,18 +508,33 @@ export function shapeRestSavedSearchRows(rows: IDataObject[], shape: RestRowShap
 	}
 
 	const positions = [...fieldAt.keys()].sort((a, b) => a - b);
-	let names = positions.map((position) => fieldAt.get(position) ?? String(position));
-	if (shape.keys === 'enteredHeadings') {
+	const lastPosition = positions[positions.length - 1];
+	let columns: Array<{ position: number; name: string }>;
+	if (shape.keys === 'headings') {
 		const headings = shape.headings ?? [];
-		const columnCount = positions[positions.length - 1] + 1;
-		if (headings.length !== columnCount) {
+		if (shape.headingSource === 'restlet') {
+			if (lastPosition >= headings.length) {
+				throw new Error(
+					`NetSuite returned a value for column ${lastPosition + 1}, but the headings RESTlet returned ${headings.length} headings. Run the node again. If the error stays, check the deployment of the headings RESTlet.`,
+				);
+			}
+		} else if (lastPosition + 1 !== headings.length) {
+			const emptyColumnsHint =
+				headings.length > lastPosition + 1
+					? ' If the last columns are empty in all rows of this run, set Column Names to Saved Search Headings.'
+					: '';
 			throw new Error(
-				`The saved search has ${columnCount} columns, but Column Headings has ${headings.length} headings. Enter one heading for each column, in column order.`,
+				`NetSuite returned values for ${lastPosition + 1} columns, but Column Headings has ${headings.length} headings. Enter one heading for each column, in column order.${emptyColumnsHint}`,
 			);
 		}
-		names = positions.map((position) => headings[position]);
+		columns = headings.map((name, position) => ({ position, name }));
+	} else {
+		columns = positions.map((position) => ({
+			position,
+			name: fieldAt.get(position) ?? String(position),
+		}));
 	}
-	const keys = uniqueKeys(names);
+	const keys = uniqueKeys(columns.map((column) => column.name));
 
 	return rows.map((row) => {
 		const byPosition = new Map<number, RowValue>();
@@ -524,16 +543,51 @@ export function shapeRestSavedSearchRows(rows: IDataObject[], shape: RestRowShap
 			if (match) byPosition.set(Number(match[2]), value);
 		}
 		const shaped: IDataObject = {};
-		positions.forEach((position, i) => {
-			shaped[keys[i]] = toListValue(byPosition.get(position), listValues);
+		columns.forEach((column, i) => {
+			shaped[keys[i]] = toListValue(byPosition.get(column.position), listValues);
 		});
 		return shaped;
 	});
 }
 
 /**
- * Runs a saved search. Field IDs (the default) and entered headings use REST web services and need
- * no script. Headings from NetSuite and Additional Filters use the RESTlet.
+ * Gets the column headings of a saved search from the headings RESTlet, in column order. The
+ * RESTlet returns only the headings. It does not run the search.
+ */
+export async function getSavedSearchHeadings(
+	this: NetSuiteContext,
+	searchId: string,
+): Promise<string[]> {
+	const { restletScriptId, restletDeployId } = await getAccountSettings.call(this);
+	if (!restletScriptId) {
+		throw new NodeOperationError(
+			this.getNode(),
+			'Saved Search Headings needs the headings RESTlet, but the NetSuite credential has no RESTlet Script ID. Deploy suitescript/savedSearchHeadingsRestlet.js and enter its script and deployment IDs on the credential. Or set Column Names to Headings You Enter or Field IDs.',
+		);
+	}
+
+	const response = await netsuiteApiRequest.call(
+		this,
+		'POST',
+		'/app/site/hosting/restlet.nl',
+		{ searchId },
+		{ script: restletScriptId, deploy: restletDeployId ?? '1' },
+		{},
+		false,
+		'restlets',
+	);
+	if (!isStringArray(response.headings) || response.headings.length === 0) {
+		throw new NodeOperationError(
+			this.getNode(),
+			'The headings RESTlet did not return a list of headings. Check that the credential points to the deployment of suitescript/savedSearchHeadingsRestlet.js.',
+		);
+	}
+	return response.headings;
+}
+
+/**
+ * Runs a saved search. The values always come from REST web services. The headings come from the
+ * headings RESTlet (the default), from the user, or not at all (field IDs).
  */
 export async function runSavedSearch(
 	this: NetSuiteContext,
@@ -545,29 +599,26 @@ export async function runSavedSearch(
 		throw new NodeOperationError(this.getNode(), 'Search ID is required');
 	}
 
-	const keys = options.keys ?? 'fieldIds';
-	const filters = options.filters ?? [];
+	const keys = options.keys ?? 'headings';
+	let headings: string[] | undefined;
 	if (keys === 'headings') {
-		return await runSavedSearchViaRestlet.call(this, id, { ...options, filters });
-	}
-	if (filters.length > 0) {
-		throw new NodeOperationError(
-			this.getNode(),
-			'Additional Filters need Column Names set to Headings From the RESTlet, because REST web services cannot add criteria to a saved search.',
-		);
-	}
-	if (keys === 'enteredHeadings' && (options.headings ?? []).length === 0) {
-		throw new NodeOperationError(
-			this.getNode(),
-			'Enter the column headings of the saved search in Column Headings, one on each line, in column order.',
-		);
+		headings = await getSavedSearchHeadings.call(this, id);
+	} else if (keys === 'enteredHeadings') {
+		headings = options.headings ?? [];
+		if (headings.length === 0) {
+			throw new NodeOperationError(
+				this.getNode(),
+				'Enter the column headings of the saved search in Column Headings, one on each line, in column order.',
+			);
+		}
 	}
 
 	const rows = await runSavedSearchViaRest.call(this, id, options);
 	try {
 		return shapeRestSavedSearchRows(rows, {
-			keys,
-			headings: options.headings,
+			keys: keys === 'fieldIds' ? 'fieldIds' : 'headings',
+			headings,
+			headingSource: keys === 'headings' ? 'restlet' : 'entered',
 			listValues: options.listValues,
 		});
 	} catch (error) {
@@ -579,22 +630,28 @@ export async function runSavedSearch(
 }
 
 /**
- * Pages through the REST saved search result until `maxItems` or the last page.
- * A `maxItems` smaller than one page gets one request of that size. Other runs request full
- * pages, so each offset is a multiple of the limit. The function trims extra rows at the end.
+ * Pages through the REST saved search result. The run starts at `startOffset` and stops at
+ * `maxItems` or the last page. NetSuite accepts only an offset that the limit divides, so every
+ * request starts on a page boundary, and a start inside a page skips the rows before it. A
+ * `maxItems` smaller than one page gets one request of that size when it divides `startOffset`.
  * An unexpected offset in a response stops the run, so no rows repeat or go missing.
  */
 export async function runSavedSearchViaRest(
 	this: NetSuiteContext,
 	searchId: string,
-	options: Pick<SavedSearchOptions, 'pageSize' | 'maxItems'> = {},
+	options: Pick<SavedSearchOptions, 'pageSize' | 'maxItems' | 'startOffset'> = {},
 ): Promise<IDataObject[]> {
 	const { maxItems } = options;
 	const pageSize = Math.min(Math.max(Math.floor(options.pageSize ?? 1000), 1), 1000);
-	const limit = maxItems !== undefined && maxItems < pageSize ? maxItems : pageSize;
+	const startOffset = Math.max(Math.floor(Number(options.startOffset ?? 0)) || 0, 0);
+	// One request of exactly maxItems rows when possible. Otherwise full pages from the page boundary.
+	const oneSmallPage =
+		maxItems !== undefined && maxItems > 0 && maxItems < pageSize && startOffset % maxItems === 0;
+	const limit = oneSmallPage ? maxItems : pageSize;
+	let offset = startOffset - (startOffset % limit);
+	let skip = startOffset - offset;
 	const path = savedSearchResultPath(searchId);
 	const results: IDataObject[] = [];
-	let offset = 0;
 
 	while (true) {
 		const response = await netsuiteApiRequest.call(this, 'GET', path, undefined, { limit, offset });
@@ -607,7 +664,8 @@ export async function runSavedSearchViaRest(
 		}
 
 		const pageItems = (response.items as IDataObject[] | undefined) ?? [];
-		results.push(...pageItems);
+		results.push(...pageItems.slice(skip));
+		skip = 0;
 		offset += pageItems.length;
 
 		if (maxItems !== undefined && results.length >= maxItems) break;
@@ -615,50 +673,6 @@ export async function runSavedSearchViaRest(
 	}
 
 	return maxItems !== undefined ? results.slice(0, maxItems) : results;
-}
-
-/**
- * Runs a saved search through the deployed RESTlet. Each row uses the column headings as keys, in
- * the column order of the saved search. Pages until `maxItems` or the last page.
- */
-export async function runSavedSearchViaRestlet(
-	this: NetSuiteContext,
-	searchId: string,
-	options: SavedSearchOptions = {},
-): Promise<IDataObject[]> {
-	const { restletScriptId, restletDeployId } = await getAccountSettings.call(this);
-	if (!restletScriptId) {
-		throw new NodeOperationError(
-			this.getNode(),
-			'Headings From the RESTlet and Additional Filters need the FXR RESTlet, but the NetSuite credential has no RESTlet Script ID. Deploy suitescript/savedSearchRestlet.js and enter its script and deployment IDs on the credential. To run the search without the RESTlet, set Column Names to Field IDs or to Headings You Enter.',
-		);
-	}
-
-	const pageSize = Math.min(options.pageSize ?? 1000, 1000);
-	const listValues = options.listValues ?? 'text';
-	const results: IDataObject[] = [];
-	let pageIndex = 0;
-
-	while (true) {
-		const response = (await netsuiteApiRequest.call(
-			this,
-			'POST',
-			'/app/site/hosting/restlet.nl',
-			{ searchId, pageSize, pageIndex, filters: options.filters ?? [], listValues },
-			{ script: restletScriptId, deploy: restletDeployId ?? '1' },
-			{},
-			false,
-			'restlets',
-		)) as unknown as SavedSearchPage;
-
-		results.push(...(response.results ?? []));
-		pageIndex += 1;
-
-		if (options.maxItems !== undefined && results.length >= options.maxItems) break;
-		if (pageIndex >= (response.pageCount ?? 0)) break;
-	}
-
-	return options.maxItems !== undefined ? results.slice(0, options.maxItems) : results;
 }
 
 // ---------------------------------------------------------------------------

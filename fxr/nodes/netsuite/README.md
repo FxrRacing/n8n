@@ -10,7 +10,7 @@ No runtime dependencies.
 | Resource | Operations |
 |----------|-----------|
 | **Record** | Create, Get, Get Many (REST `q` filters, pagination), Update, Delete. Sales Order, Customer, Item Fulfillment and Inventory Adjustment have a typed **Fields** form (with line items); every record type also accepts a raw **JSON** body. Custom record types supported. |
-| **Saved Search** | Run a saved search by script ID or internal ID through REST web services, with nothing to deploy. Rows keep the column order of the search and use field IDs or headings that you enter. An optional RESTlet gives the headings from NetSuite and extra filters. |
+| **Saved Search** | Run a saved search by script ID or internal ID. REST web services return the values. Rows keep the column order of the search and use the saved search headings (from a headings-only RESTlet), headings that you enter, or field IDs. **Start Offset** and **Limit** export large searches in chunks. |
 | **SuiteQL** | Execute SuiteQL with automatic pagination. |
 | **Raw Request** | Signed request to any `/services/rest/...` endpoint. |
 
@@ -50,24 +50,27 @@ Tokens are cached in memory and refreshed 30 seconds before expiry.
 
 ## Saved Searches
 
-The node runs the search through REST web services:
-`GET /services/rest/query/v1/savedsearch/{id}/result` (NetSuite 2026.2 or later). NetSuite needs no
-script. REST keys each value by field ID and column position, for example `formulatext[18]`, and
-sorts the keys alphabetically. The node puts the values back in the column order of the search.
+The node gets the values through REST web services:
+`GET /services/rest/query/v1/savedsearch/{id}/result` (NetSuite 2026.2 or later). REST keys each
+value by field ID and column position, for example `formulatext[18]`, and sorts the keys
+alphabetically. The node puts the values back in the column order of the search.
 
 **Column Names** sets the keys of each row:
 
 | Column Names | Keys | Needs |
 | --- | --- | --- |
-| **Field IDs** (default) | The field IDs, for example `internalid` and `pricing.currency`. A field ID that occurs again gets a number, for example `formulatext (2)`. | Nothing |
-| **Headings You Enter** | The headings in **Column Headings**, one on each line, in column order. A heading that occurs again gets a number, for example `Color (2)`. | Nothing |
-| **Headings From the RESTlet** | The column headings that NetSuite returns. | The FXR RESTlet (below) |
+| **Saved Search Headings** (default) | The column headings of the saved search, as NetSuite shows them. A heading that occurs again gets a number, for example `Child Color Label (2)`. | The headings RESTlet (below) |
+| **Headings You Enter** | The headings in **Column Headings**, one on each line, in column order. | Nothing |
+| **Field IDs** | The field IDs, for example `internalid` and `pricing.currency`. A field ID that occurs again gets a number, for example `formulatext (2)`. | Nothing |
 
-REST web services cannot return the column headings. So with **Headings You Enter**, copy the
-headings from the results page of the saved search. The first heading names the first column, and
-so on. If the number of headings does not match the number of columns (for example, after a
-change to the saved search), the node stops with an error. It does not attach a heading to the
-wrong column.
+REST web services cannot return the column headings, so **Saved Search Headings** gets them from a
+small RESTlet. The RESTlet returns only the headings. It does not run the search and it returns no
+values. All values come from REST web services.
+
+With **Headings You Enter**, copy the headings from the results page of the saved search. The first
+heading names the first column, and so on. If the number of headings does not agree with the
+columns that NetSuite returns (for example, after a change to the saved search), the node stops with
+an error. It does not attach a heading to the wrong column.
 
 **List Values** sets the value of list and record fields:
 
@@ -79,24 +82,52 @@ Every row gets the same keys. A value that NetSuite does not return becomes `nul
 
 For all modes:
 
-- Sort the search by a stable column, for example Internal ID. Without a stable sort, records that
-  change during a run can cause duplicate or missing rows.
+- Sort the search by a stable, unique column, for example Internal ID. Without a stable sort,
+  records that change during a run can cause duplicate or missing rows.
 - Make sure that the credential's role can see the search. Make the search Public, or add the role to
   its Audience.
+- REST web services cannot change the criteria or the sort of the search. Put all criteria in the
+  saved search.
 
-### RESTlet (optional)
+### Large searches: export in chunks
 
-Only **Headings From the RESTlet** and **Additional Filters** use the RESTlet, because REST web
-services cannot return the headings or add criteria. To use them:
+**Start Offset** is the number of rows to skip before the first row. Use it with **Limit** to export
+a large search in chunks, for example 50,000 rows for each run:
 
-1. Customization → Scripting → Scripts → New → upload `suitescript/savedSearchRestlet.js`.
+| Run | Start Offset | Limit |
+| --- | --- | --- |
+| 1 | 0 | 50000 |
+| 2 | 50000 | 50000 |
+| 3 | 100000 | 50000 |
+
+Stop when a run returns fewer rows than **Limit**.
+
+- Do not use **Return All** for a search with millions of rows. n8n keeps all the rows of a run in
+  memory.
+- Process one chunk at a time, for example with Loop Over Items and a batch size of 1. Write each
+  chunk to its destination before the next chunk starts.
+- For a long export, turn off **Save successful production executions** in the workflow settings.
+  Otherwise the execution data of each chunk stays in the n8n database.
+- Each request gets at most 1,000 rows. NetSuite accepts only an offset that the limit divides, so
+  the node always requests full pages from a page boundary.
+- Before a long export, run the node once with **Start Offset** `100000` and **Limit** `1000`.
+  SuiteQL through REST cannot go past offset 100,000. If the saved search endpoint has the same
+  cap, this run shows the error from NetSuite.
+
+### Headings RESTlet
+
+Only **Saved Search Headings** uses the RESTlet. To deploy it:
+
+1. Customization → Scripting → Scripts → New → upload
+   `suitescript/savedSearchHeadingsRestlet.js`.
 2. Create Script Record (RESTlet), then Deploy. Set status *Released*, audience = the role used by
    your token or certificate.
-3. Copy the **Script ID** (e.g. `customscript_fxr_saved_search`) and **Deployment ID** into the
-   NetSuite credential.
+3. Copy the **Script ID** (e.g. `customscript_fxr_rl_saved_search_headings`) and **Deployment ID**
+   into the NetSuite credential.
 
-The RESTlet returns `{ columns, results, pageIndex, pageCount, total }`. `columns` lists the
-headings in column order, and each item in `results` uses them as keys.
+The RESTlet loads the saved search and returns `{ "headings": [...] }`, in column order. A column
+without a custom label gets the name that NetSuite shows, for example `Formula (Text)`. The node
+makes one RESTlet request for each run.
 
 ## Notes
 
