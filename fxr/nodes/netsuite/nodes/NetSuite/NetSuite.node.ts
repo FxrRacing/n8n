@@ -320,7 +320,7 @@ export class NetSuite implements INodeType {
 						name: 'Run',
 						value: 'run',
 						description:
-							'Run a saved search. Rows use field IDs, headings that you enter, or headings from the RESTlet.',
+							'Run a saved search through REST web services. Rows use the headings of the saved search, headings that you enter, or field IDs.',
 						action: 'Run a saved search',
 					},
 				],
@@ -340,14 +340,14 @@ export class NetSuite implements INodeType {
 				displayName: 'Column Names',
 				name: 'columnNames',
 				type: 'options',
-				default: 'fieldIds',
+				default: 'headings',
 				displayOptions: { show: { resource: ['savedSearch'] } },
 				options: [
 					{
-						name: 'Field IDs',
-						value: 'fieldIds',
+						name: 'Saved Search Headings',
+						value: 'headings',
 						description:
-							'Keys are field IDs, in the column order of the search, for example internalid. A field ID that occurs again gets a number, for example formulatext (2).',
+							'Keys are the column headings of the saved search, in column order. Needs the headings RESTlet on the credential. The RESTlet returns only the headings.',
 					},
 					{
 						name: 'Headings You Enter',
@@ -356,14 +356,14 @@ export class NetSuite implements INodeType {
 							'Keys are the headings that you enter in Column Headings, in the column order of the search',
 					},
 					{
-						name: 'Headings From the RESTlet',
-						value: 'headings',
+						name: 'Field IDs',
+						value: 'fieldIds',
 						description:
-							'Keys are the column headings that NetSuite returns. Needs the FXR RESTlet on the credential.',
+							'Keys are field IDs, in the column order of the search, for example internalid. A field ID that occurs again gets a number, for example formulatext (2).',
 					},
 				],
 				description:
-					'The keys of each row. Field IDs and Headings You Enter use REST web services, so NetSuite needs no script.',
+					'The keys of each row. The values always come from REST web services. Only Saved Search Headings uses a script in NetSuite.',
 			},
 			{
 				displayName: 'Column Headings',
@@ -420,14 +420,14 @@ export class NetSuite implements INodeType {
 				description: 'Max number of results to return',
 			},
 			{
-				displayName: 'Additional Filters (JSON)',
-				name: 'searchFilters',
-				type: 'json',
-				default: '[]',
-				displayOptions: { show: { resource: ['savedSearch'], columnNames: ['headings'] } },
-				placeholder: '[["status", "anyof", "SalesOrd:B"], ["trandate", "onorafter", "today"]]',
+				displayName: 'Start Offset',
+				name: 'startOffset',
+				type: 'number',
+				typeOptions: { minValue: 0 },
+				default: 0,
+				displayOptions: { show: { resource: ['savedSearch'] } },
 				description:
-					'Array of [fieldName, operator, ...values] terms. The node adds them to the criteria of the saved search with AND. Keep [] to run the search as saved.',
+					'The number of rows to skip before the first row. To export a large search in chunks, set Limit to the chunk size and add the chunk size to Start Offset for each run.',
 			},
 
 			// ----------------------------------
@@ -709,7 +709,7 @@ export class NetSuite implements INodeType {
 					const searchId = this.getNodeParameter('searchId', i) as string;
 					const returnAll = this.getNodeParameter('returnAll', i) as boolean;
 					const maxItems = returnAll ? undefined : (this.getNodeParameter('limit', i) as number);
-					const keys = this.getNodeParameter('columnNames', i, 'fieldIds') as SavedSearchKeys;
+					const keys = this.getNodeParameter('columnNames', i, 'headings') as SavedSearchKeys;
 					const listValues = this.getNodeParameter(
 						'listValues',
 						i,
@@ -719,15 +719,10 @@ export class NetSuite implements INodeType {
 						keys === 'enteredHeadings'
 							? parseColumnHeadings(this.getNodeParameter('columnHeadings', i, '') as string)
 							: undefined;
-					const filters =
-						keys === 'headings'
-							? jsonParse<IDataObject[]>(
-									(this.getNodeParameter('searchFilters', i, '[]') as string) || '[]',
-								)
-							: [];
+					const startOffset = this.getNodeParameter('startOffset', i, 0) as number;
 					responseData = await runSavedSearch.call(this, searchId, {
 						maxItems,
-						filters,
+						startOffset,
 						keys,
 						headings,
 						listValues,
