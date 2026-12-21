@@ -380,12 +380,17 @@ export async function netsuiteApiRequestAllItems(
 //
 // NetSuite 2026.2 adds saved searches to REST web services:
 //   GET /services/rest/query/v1/savedsearch/{internal ID or script ID}/result
-// REST keys each value by field ID and column position, for example internalid[0]. It cannot
-// return the column headings or add criteria. So runs with headings or Additional Filters use the
-// RESTlet in suitescript/savedSearchRestlet.js. Runs with field IDs use REST and need no script.
+// REST keys each value by field ID and column position, for example formulatext[18], and sorts the
+// keys alphabetically. It cannot return the column headings or add criteria. The node puts the
+// values back in column order and names them with field IDs or with headings that the user enters,
+// so NetSuite needs no script. Only headings from NetSuite and Additional Filters use the RESTlet in
+// suitescript/savedSearchRestlet.js.
 
-/** Row keys: the column headings of the saved search (RESTlet), or field IDs (REST). */
-export type SavedSearchKeys = 'headings' | 'fieldIds';
+/**
+ * Row keys: field IDs (REST), headings that the user enters (REST), or the column headings that
+ * the RESTlet returns.
+ */
+export type SavedSearchKeys = 'fieldIds' | 'enteredHeadings' | 'headings';
 
 /** List and record fields as display text, internal ID, or { value, text }. */
 export type SavedSearchListValues = 'text' | 'id' | 'both';
@@ -403,6 +408,8 @@ export interface SavedSearchOptions {
 	maxItems?: number;
 	filters?: IDataObject[];
 	keys?: SavedSearchKeys;
+	/** The headings for `enteredHeadings`, in column order. */
+	headings?: string[];
 	listValues?: SavedSearchListValues;
 }
 
@@ -411,7 +418,123 @@ export function savedSearchResultPath(searchId: string): string {
 	return `/services/rest/query/v1/savedsearch/${encodeURIComponent(searchId)}/result`;
 }
 
-/** Runs a saved search. Headings (the default) use the RESTlet. Field IDs use REST web services. */
+/** Splits headings that a user enters, one on each line. Blank lines are skipped. */
+export function parseColumnHeadings(text: string): string[] {
+	return text
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter((line) => line !== '');
+}
+
+/** Gives each name a unique key, in order. A name that occurs again gets " (2)", " (3)" and so on. */
+export function uniqueKeys(names: string[]): string[] {
+	const used = new Set<string>();
+	return names.map((name) => {
+		let key = name;
+		for (let n = 2; used.has(key); n += 1) key = `${name} (${n})`;
+		used.add(key);
+		return key;
+	});
+}
+
+type RowValue = IDataObject[string];
+
+const REST_COLUMN_KEY = /^(.+)\[(\d+)\]$/;
+
+function isListValue(value: RowValue): value is IDataObject {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		!Array.isArray(value) &&
+		('refName' in value || 'id' in value)
+	);
+}
+
+/** REST returns list and record fields as { links, id, refName }. */
+function toListValue(value: RowValue | undefined, listValues: SavedSearchListValues): RowValue {
+	if (value === undefined) return null;
+	if (!isListValue(value)) return value;
+	const id = value.id ?? null;
+	const text = value.refName ?? null;
+	if (listValues === 'id') return id ?? text;
+	if (listValues === 'both') return { value: id, text };
+	return text ?? id;
+}
+
+export interface RestRowShape {
+	keys: 'fieldIds' | 'enteredHeadings';
+	headings?: string[];
+	listValues?: SavedSearchListValues;
+}
+
+/**
+ * Shapes saved search rows from REST web services. The values go back in column order. The keys
+ * are the field IDs or the entered headings, and a key that occurs again gets a number. Every row
+ * gets the same keys, and a value that a row does not have becomes null.
+ */
+export function shapeRestSavedSearchRows(rows: IDataObject[], shape: RestRowShape): IDataObject[] {
+	if (rows.length === 0) return [];
+	const listValues = shape.listValues ?? 'text';
+
+	// Read the column positions from all rows, so that every row gets the same keys.
+	const fieldAt = new Map<number, string>();
+	let everyKeyHasPosition = true;
+	for (const row of rows) {
+		for (const key of Object.keys(row)) {
+			if (key === 'links') continue;
+			const match = REST_COLUMN_KEY.exec(key);
+			if (match) fieldAt.set(Number(match[2]), match[1]);
+			else everyKeyHasPosition = false;
+		}
+	}
+
+	if (!everyKeyHasPosition) {
+		if (shape.keys === 'enteredHeadings') {
+			throw new Error(
+				'NetSuite did not return the column positions of this saved search, so the node cannot match the headings to the columns. Set Column Names to Field IDs, or to Headings From the RESTlet.',
+			);
+		}
+		return rows.map((row) => {
+			const shaped: IDataObject = {};
+			for (const [key, value] of Object.entries(row)) {
+				if (key !== 'links') shaped[key] = toListValue(value, listValues);
+			}
+			return shaped;
+		});
+	}
+
+	const positions = [...fieldAt.keys()].sort((a, b) => a - b);
+	let names = positions.map((position) => fieldAt.get(position) ?? String(position));
+	if (shape.keys === 'enteredHeadings') {
+		const headings = shape.headings ?? [];
+		const columnCount = positions[positions.length - 1] + 1;
+		if (headings.length !== columnCount) {
+			throw new Error(
+				`The saved search has ${columnCount} columns, but Column Headings has ${headings.length} headings. Enter one heading for each column, in column order.`,
+			);
+		}
+		names = positions.map((position) => headings[position]);
+	}
+	const keys = uniqueKeys(names);
+
+	return rows.map((row) => {
+		const byPosition = new Map<number, RowValue>();
+		for (const [key, value] of Object.entries(row)) {
+			const match = REST_COLUMN_KEY.exec(key);
+			if (match) byPosition.set(Number(match[2]), value);
+		}
+		const shaped: IDataObject = {};
+		positions.forEach((position, i) => {
+			shaped[keys[i]] = toListValue(byPosition.get(position), listValues);
+		});
+		return shaped;
+	});
+}
+
+/**
+ * Runs a saved search. Field IDs (the default) and entered headings use REST web services and need
+ * no script. Headings from NetSuite and Additional Filters use the RESTlet.
+ */
 export async function runSavedSearch(
 	this: NetSuiteContext,
 	searchId: string,
@@ -422,17 +545,37 @@ export async function runSavedSearch(
 		throw new NodeOperationError(this.getNode(), 'Search ID is required');
 	}
 
+	const keys = options.keys ?? 'fieldIds';
 	const filters = options.filters ?? [];
-	if ((options.keys ?? 'headings') === 'headings') {
+	if (keys === 'headings') {
 		return await runSavedSearchViaRestlet.call(this, id, { ...options, filters });
 	}
 	if (filters.length > 0) {
 		throw new NodeOperationError(
 			this.getNode(),
-			'Additional Filters need Column Names set to Saved Search Headings, because REST web services cannot add criteria to a saved search.',
+			'Additional Filters need Column Names set to Headings From the RESTlet, because REST web services cannot add criteria to a saved search.',
 		);
 	}
-	return await runSavedSearchViaRest.call(this, id, options);
+	if (keys === 'enteredHeadings' && (options.headings ?? []).length === 0) {
+		throw new NodeOperationError(
+			this.getNode(),
+			'Enter the column headings of the saved search in Column Headings, one on each line, in column order.',
+		);
+	}
+
+	const rows = await runSavedSearchViaRest.call(this, id, options);
+	try {
+		return shapeRestSavedSearchRows(rows, {
+			keys,
+			headings: options.headings,
+			listValues: options.listValues,
+		});
+	} catch (error) {
+		throw new NodeOperationError(
+			this.getNode(),
+			error instanceof Error ? error.message : String(error),
+		);
+	}
 }
 
 /**
@@ -487,7 +630,7 @@ export async function runSavedSearchViaRestlet(
 	if (!restletScriptId) {
 		throw new NodeOperationError(
 			this.getNode(),
-			'Saved search headings and Additional Filters need the FXR RESTlet, but the NetSuite credential has no RESTlet Script ID. Deploy suitescript/savedSearchRestlet.js and enter its script and deployment IDs on the credential. To run the search without the RESTlet, set Column Names to Field IDs.',
+			'Headings From the RESTlet and Additional Filters need the FXR RESTlet, but the NetSuite credential has no RESTlet Script ID. Deploy suitescript/savedSearchRestlet.js and enter its script and deployment IDs on the credential. To run the search without the RESTlet, set Column Names to Field IDs or to Headings You Enter.',
 		);
 	}
 
