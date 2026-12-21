@@ -17,10 +17,13 @@ import {
 	getTokenEndpoint,
 	netsuiteApiRequest,
 	netsuiteApiRequestAllItems,
+	parseColumnHeadings,
 	runSavedSearch,
 	type NetSuiteCredentials,
 	type NetSuiteOAuth2Credentials,
 	type QueryParams,
+	type SavedSearchKeys,
+	type SavedSearchListValues,
 } from './GenericFunctions';
 import { TYPED_RECORD_TYPES, toRecordBody, typedRecordProperties, type TypedRecordType } from './RecordFields';
 
@@ -316,7 +319,8 @@ export class NetSuite implements INodeType {
 					{
 						name: 'Run',
 						value: 'run',
-						description: 'Run a saved search through the FXR RESTlet',
+						description:
+							'Run a saved search through REST web services. Rows use the headings of the saved search, headings that you enter, or field IDs.',
 						action: 'Run a saved search',
 					},
 				],
@@ -331,6 +335,72 @@ export class NetSuite implements INodeType {
 				placeholder: 'e.g. customsearch_open_orders or 1234',
 				displayOptions: { show: { resource: ['savedSearch'] } },
 				description: 'Script ID or internal ID of the saved search',
+			},
+			{
+				displayName: 'Column Names',
+				name: 'columnNames',
+				type: 'options',
+				default: 'headings',
+				displayOptions: { show: { resource: ['savedSearch'] } },
+				options: [
+					{
+						name: 'Saved Search Headings',
+						value: 'headings',
+						description:
+							'Keys are the column headings of the saved search, in column order. Needs the headings RESTlet on the credential. The RESTlet returns only the headings.',
+					},
+					{
+						name: 'Headings You Enter',
+						value: 'enteredHeadings',
+						description:
+							'Keys are the headings that you enter in Column Headings, in the column order of the search',
+					},
+					{
+						name: 'Field IDs',
+						value: 'fieldIds',
+						description:
+							'Keys are field IDs, in the column order of the search, for example internalid. A field ID that occurs again gets a number, for example formulatext (2).',
+					},
+				],
+				description:
+					'The keys of each row. The values always come from REST web services. Only Saved Search Headings uses a script in NetSuite.',
+			},
+			{
+				displayName: 'Column Headings',
+				name: 'columnHeadings',
+				type: 'string',
+				typeOptions: { rows: 8 },
+				default: '',
+				required: true,
+				placeholder: 'Internal ID\nDisplay Name\nName',
+				displayOptions: { show: { resource: ['savedSearch'], columnNames: ['enteredHeadings'] } },
+				description:
+					'The column headings of the saved search, one on each line, in column order. The first heading names the first column, the second heading names the second column, and so on.',
+			},
+			{
+				displayName: 'List Values',
+				name: 'listValues',
+				type: 'options',
+				default: 'text',
+				displayOptions: { show: { resource: ['savedSearch'] } },
+				options: [
+					{
+						name: 'Display Text',
+						value: 'text',
+						description: 'The text that the saved search results show, for example CAN',
+					},
+					{
+						name: 'Internal ID',
+						value: 'id',
+						description: 'The internal ID, for example 1',
+					},
+					{
+						name: 'Both',
+						value: 'both',
+						description: 'An object with the internal ID as value and the display text as text',
+					},
+				],
+				description: 'How to return list and record fields',
 			},
 			{
 				displayName: 'Return All',
@@ -350,14 +420,14 @@ export class NetSuite implements INodeType {
 				description: 'Max number of results to return',
 			},
 			{
-				displayName: 'Additional Filters (JSON)',
-				name: 'searchFilters',
-				type: 'json',
-				default: '[]',
+				displayName: 'Start Offset',
+				name: 'startOffset',
+				type: 'number',
+				typeOptions: { minValue: 0 },
+				default: 0,
 				displayOptions: { show: { resource: ['savedSearch'] } },
-				placeholder: '[["status", "anyof", "SalesOrd:B"], ["trandate", "onorafter", "today"]]',
 				description:
-					'Array of [fieldName, operator, ...values] triples appended to the saved search filters',
+					'The number of rows to skip before the first row. To export a large search in chunks, set Limit to the chunk size and add the chunk size to Start Offset for each run.',
 			},
 
 			// ----------------------------------
@@ -639,10 +709,24 @@ export class NetSuite implements INodeType {
 					const searchId = this.getNodeParameter('searchId', i) as string;
 					const returnAll = this.getNodeParameter('returnAll', i) as boolean;
 					const maxItems = returnAll ? undefined : (this.getNodeParameter('limit', i) as number);
-					const filters = jsonParse<IDataObject[]>(
-						(this.getNodeParameter('searchFilters', i) as string) || '[]',
-					);
-					responseData = await runSavedSearch.call(this, searchId, { maxItems, filters });
+					const keys = this.getNodeParameter('columnNames', i, 'headings') as SavedSearchKeys;
+					const listValues = this.getNodeParameter(
+						'listValues',
+						i,
+						'text',
+					) as SavedSearchListValues;
+					const headings =
+						keys === 'enteredHeadings'
+							? parseColumnHeadings(this.getNodeParameter('columnHeadings', i, '') as string)
+							: undefined;
+					const startOffset = this.getNodeParameter('startOffset', i, 0) as number;
+					responseData = await runSavedSearch.call(this, searchId, {
+						maxItems,
+						startOffset,
+						keys,
+						headings,
+						listValues,
+					});
 				} else if (resource === 'suiteql') {
 					const query = this.getNodeParameter('query', i) as string;
 					const returnAll = this.getNodeParameter('returnAll', i) as boolean;
