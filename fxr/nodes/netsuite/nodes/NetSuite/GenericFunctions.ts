@@ -380,12 +380,18 @@ export async function netsuiteApiRequestAllItems(
 //
 // NetSuite 2026.2 adds saved searches to REST web services:
 //   GET /services/rest/query/v1/savedsearch/{internal ID or script ID}/result
-// This endpoint runs the search as saved. It cannot add criteria. Runs without Additional
-// Filters use this endpoint, so NetSuite needs no script. Runs with Additional Filters use the
-// RESTlet in suitescript/savedSearchRestlet.js. The rows differ: REST uses field IDs as keys,
-// and the RESTlet uses column labels as keys.
+// REST keys each value by field ID and column position, for example internalid[0]. It cannot
+// return the column headings or add criteria. So runs with headings or Additional Filters use the
+// RESTlet in suitescript/savedSearchRestlet.js. Runs with field IDs use REST and need no script.
+
+/** Row keys: the column headings of the saved search (RESTlet), or field IDs (REST). */
+export type SavedSearchKeys = 'headings' | 'fieldIds';
+
+/** List and record fields as display text, internal ID, or { value, text }. */
+export type SavedSearchListValues = 'text' | 'id' | 'both';
 
 export interface SavedSearchPage {
+	columns?: string[];
 	results: IDataObject[];
 	pageIndex: number;
 	pageCount: number;
@@ -396,6 +402,8 @@ export interface SavedSearchOptions {
 	pageSize?: number;
 	maxItems?: number;
 	filters?: IDataObject[];
+	keys?: SavedSearchKeys;
+	listValues?: SavedSearchListValues;
 }
 
 /** Path of the REST web services endpoint that runs a saved search. */
@@ -403,7 +411,7 @@ export function savedSearchResultPath(searchId: string): string {
 	return `/services/rest/query/v1/savedsearch/${encodeURIComponent(searchId)}/result`;
 }
 
-/** Runs a saved search through REST web services. Runs with Additional Filters use the RESTlet. */
+/** Runs a saved search. Headings (the default) use the RESTlet. Field IDs use REST web services. */
 export async function runSavedSearch(
 	this: NetSuiteContext,
 	searchId: string,
@@ -415,9 +423,16 @@ export async function runSavedSearch(
 	}
 
 	const filters = options.filters ?? [];
-	return filters.length > 0
-		? await runSavedSearchViaRestlet.call(this, id, { ...options, filters })
-		: await runSavedSearchViaRest.call(this, id, options);
+	if ((options.keys ?? 'headings') === 'headings') {
+		return await runSavedSearchViaRestlet.call(this, id, { ...options, filters });
+	}
+	if (filters.length > 0) {
+		throw new NodeOperationError(
+			this.getNode(),
+			'Additional Filters need Column Names set to Saved Search Headings, because REST web services cannot add criteria to a saved search.',
+		);
+	}
+	return await runSavedSearchViaRest.call(this, id, options);
 }
 
 /**
@@ -459,7 +474,10 @@ export async function runSavedSearchViaRest(
 	return maxItems !== undefined ? results.slice(0, maxItems) : results;
 }
 
-/** Runs a saved search with Additional Filters through the deployed RESTlet. Pages until `maxItems` or the last page. */
+/**
+ * Runs a saved search through the deployed RESTlet. Each row uses the column headings as keys, in
+ * the column order of the saved search. Pages until `maxItems` or the last page.
+ */
 export async function runSavedSearchViaRestlet(
 	this: NetSuiteContext,
 	searchId: string,
@@ -469,11 +487,12 @@ export async function runSavedSearchViaRestlet(
 	if (!restletScriptId) {
 		throw new NodeOperationError(
 			this.getNode(),
-			'Additional Filters need the FXR RESTlet, but the NetSuite credential has no RESTlet Script ID. Deploy suitescript/savedSearchRestlet.js and enter its script and deployment IDs on the credential. To run the search as saved, set Additional Filters to [].',
+			'Saved search headings and Additional Filters need the FXR RESTlet, but the NetSuite credential has no RESTlet Script ID. Deploy suitescript/savedSearchRestlet.js and enter its script and deployment IDs on the credential. To run the search without the RESTlet, set Column Names to Field IDs.',
 		);
 	}
 
 	const pageSize = Math.min(options.pageSize ?? 1000, 1000);
+	const listValues = options.listValues ?? 'text';
 	const results: IDataObject[] = [];
 	let pageIndex = 0;
 
@@ -482,7 +501,7 @@ export async function runSavedSearchViaRestlet(
 			this,
 			'POST',
 			'/app/site/hosting/restlet.nl',
-			{ searchId, pageSize, pageIndex, filters: options.filters ?? [] },
+			{ searchId, pageSize, pageIndex, filters: options.filters ?? [], listValues },
 			{ script: restletScriptId, deploy: restletDeployId ?? '1' },
 			{},
 			false,
