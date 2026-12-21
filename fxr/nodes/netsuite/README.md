@@ -10,7 +10,7 @@ No runtime dependencies.
 | Resource | Operations |
 |----------|-----------|
 | **Record** | Create, Get, Get Many (REST `q` filters, pagination), Update, Delete. Sales Order, Customer, Item Fulfillment and Inventory Adjustment have a typed **Fields** form (with line items); every record type also accepts a raw **JSON** body. Custom record types supported. |
-| **Saved Search** | Run a saved search by script ID or internal ID. Rows use the column headings of the search (bundled RESTlet), or field IDs through REST web services with nothing to deploy. |
+| **Saved Search** | Run a saved search by script ID or internal ID through REST web services, with nothing to deploy. Rows keep the column order of the search and use field IDs or headings that you enter. An optional RESTlet gives the headings from NetSuite and extra filters. |
 | **SuiteQL** | Execute SuiteQL with automatic pagination. |
 | **Raw Request** | Signed request to any `/services/rest/...` endpoint. |
 
@@ -40,8 +40,8 @@ Both nodes offer two credential types.
 1. Generate a key pair:
    `openssl req -x509 -newkey rsa:4096 -sha256 -keyout key.pem -out cert.pem -nodes -days 730`
 2. Setup → Integration → Manage Integrations → New: check *OAuth 2.0* → *Client Credentials
-   (Machine to Machine) Grant*, scope *REST Web Services* (and *RESTlets* for saved searches with
-   column headings). Copy the client ID.
+   (Machine to Machine) Grant*, scope *REST Web Services* (and *RESTlets* only if you use the
+   saved search RESTlet). Copy the client ID.
 3. Setup → Integration → OAuth 2.0 Client Credentials Setup → Create New: pick the integration,
    a user and role, upload `cert.pem`. Copy the Certificate ID.
 4. In n8n, paste `key.pem` into the credential's Private Key field.
@@ -50,30 +50,44 @@ Tokens are cached in memory and refreshed 30 seconds before expiry.
 
 ## Saved Searches
 
+The node runs the search through REST web services:
+`GET /services/rest/query/v1/savedsearch/{id}/result` (NetSuite 2026.2 or later). NetSuite needs no
+script. REST keys each value by field ID and column position, for example `formulatext[18]`, and
+sorts the keys alphabetically. The node puts the values back in the column order of the search.
+
 **Column Names** sets the keys of each row:
 
 | Column Names | Keys | Needs |
 | --- | --- | --- |
-| **Saved Search Headings** (default) | The column headings of the search, in its column order, for example `Internal ID` and `Retail Price`. A heading that occurs again gets a number, for example `Color (2)`. | The FXR RESTlet (below) |
-| **Field IDs** | The field ID and the column position, for example `internalid[0]` and `formulatext[10]`. | Nothing. The node calls `GET /services/rest/query/v1/savedsearch/{id}/result` (NetSuite 2026.2 or later). |
+| **Field IDs** (default) | The field IDs, for example `internalid` and `pricing.currency`. A field ID that occurs again gets a number, for example `formulatext (2)`. | Nothing |
+| **Headings You Enter** | The headings in **Column Headings**, one on each line, in column order. A heading that occurs again gets a number, for example `Color (2)`. | Nothing |
+| **Headings From the RESTlet** | The column headings that NetSuite returns. | The FXR RESTlet (below) |
 
-REST web services cannot return the column headings or add criteria. So headings and
-**Additional Filters** use the RESTlet.
+REST web services cannot return the column headings. So with **Headings You Enter**, copy the
+headings from the results page of the saved search. The first heading names the first column, and
+so on. If the number of headings does not match the number of columns (for example, after a
+change to the saved search), the node stops with an error. It does not attach a heading to the
+wrong column.
 
-With headings, **List Values** sets the value of list and record fields:
+**List Values** sets the value of list and record fields:
 
 - **Display Text** (default): the text that the saved search results show, for example `CAN`.
 - **Internal ID**: the internal ID, for example `1`.
 - **Both**: `{ value, text }`.
 
-For both modes:
+Every row gets the same keys. A value that NetSuite does not return becomes `null`.
+
+For all modes:
 
 - Sort the search by a stable column, for example Internal ID. Without a stable sort, records that
   change during a run can cause duplicate or missing rows.
 - Make sure that the credential's role can see the search. Make the search Public, or add the role to
   its Audience.
 
-### RESTlet (one-time setup)
+### RESTlet (optional)
+
+Only **Headings From the RESTlet** and **Additional Filters** use the RESTlet, because REST web
+services cannot return the headings or add criteria. To use them:
 
 1. Customization → Scripting → Scripts → New → upload `suitescript/savedSearchRestlet.js`.
 2. Create Script Record (RESTlet), then Deploy. Set status *Released*, audience = the role used by

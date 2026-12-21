@@ -17,6 +17,7 @@ import {
 	getTokenEndpoint,
 	netsuiteApiRequest,
 	netsuiteApiRequestAllItems,
+	parseColumnHeadings,
 	runSavedSearch,
 	type NetSuiteCredentials,
 	type NetSuiteOAuth2Credentials,
@@ -319,7 +320,7 @@ export class NetSuite implements INodeType {
 						name: 'Run',
 						value: 'run',
 						description:
-							'Run a saved search. Rows use the column headings of the search, or field IDs.',
+							'Run a saved search. Rows use field IDs, headings that you enter, or headings from the RESTlet.',
 						action: 'Run a saved search',
 					},
 				],
@@ -339,30 +340,49 @@ export class NetSuite implements INodeType {
 				displayName: 'Column Names',
 				name: 'columnNames',
 				type: 'options',
-				default: 'headings',
+				default: 'fieldIds',
 				displayOptions: { show: { resource: ['savedSearch'] } },
 				options: [
-					{
-						name: 'Saved Search Headings',
-						value: 'headings',
-						description:
-							'Keys are the column headings of the saved search, in its column order. Needs the FXR RESTlet on the credential.',
-					},
 					{
 						name: 'Field IDs',
 						value: 'fieldIds',
 						description:
-							'Keys are field IDs with the column position, for example internalid[0]. Uses REST web services, so NetSuite needs no script.',
+							'Keys are field IDs, in the column order of the search, for example internalid. A field ID that occurs again gets a number, for example formulatext (2).',
+					},
+					{
+						name: 'Headings You Enter',
+						value: 'enteredHeadings',
+						description:
+							'Keys are the headings that you enter in Column Headings, in the column order of the search',
+					},
+					{
+						name: 'Headings From the RESTlet',
+						value: 'headings',
+						description:
+							'Keys are the column headings that NetSuite returns. Needs the FXR RESTlet on the credential.',
 					},
 				],
-				description: 'The keys of each row',
+				description:
+					'The keys of each row. Field IDs and Headings You Enter use REST web services, so NetSuite needs no script.',
+			},
+			{
+				displayName: 'Column Headings',
+				name: 'columnHeadings',
+				type: 'string',
+				typeOptions: { rows: 8 },
+				default: '',
+				required: true,
+				placeholder: 'Internal ID\nDisplay Name\nName',
+				displayOptions: { show: { resource: ['savedSearch'], columnNames: ['enteredHeadings'] } },
+				description:
+					'The column headings of the saved search, one on each line, in column order. The first heading names the first column, the second heading names the second column, and so on.',
 			},
 			{
 				displayName: 'List Values',
 				name: 'listValues',
 				type: 'options',
 				default: 'text',
-				displayOptions: { show: { resource: ['savedSearch'], columnNames: ['headings'] } },
+				displayOptions: { show: { resource: ['savedSearch'] } },
 				options: [
 					{
 						name: 'Display Text',
@@ -689,20 +709,27 @@ export class NetSuite implements INodeType {
 					const searchId = this.getNodeParameter('searchId', i) as string;
 					const returnAll = this.getNodeParameter('returnAll', i) as boolean;
 					const maxItems = returnAll ? undefined : (this.getNodeParameter('limit', i) as number);
-					const keys = this.getNodeParameter('columnNames', i, 'headings') as SavedSearchKeys;
-					const headings = keys === 'headings';
-					const listValues = headings
-						? (this.getNodeParameter('listValues', i, 'text') as SavedSearchListValues)
-						: undefined;
-					const filters = headings
-						? jsonParse<IDataObject[]>(
-								(this.getNodeParameter('searchFilters', i, '[]') as string) || '[]',
-							)
-						: [];
+					const keys = this.getNodeParameter('columnNames', i, 'fieldIds') as SavedSearchKeys;
+					const listValues = this.getNodeParameter(
+						'listValues',
+						i,
+						'text',
+					) as SavedSearchListValues;
+					const headings =
+						keys === 'enteredHeadings'
+							? parseColumnHeadings(this.getNodeParameter('columnHeadings', i, '') as string)
+							: undefined;
+					const filters =
+						keys === 'headings'
+							? jsonParse<IDataObject[]>(
+									(this.getNodeParameter('searchFilters', i, '[]') as string) || '[]',
+								)
+							: [];
 					responseData = await runSavedSearch.call(this, searchId, {
 						maxItems,
 						filters,
 						keys,
+						headings,
 						listValues,
 					});
 				} else if (resource === 'suiteql') {

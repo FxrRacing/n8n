@@ -53,7 +53,7 @@ export class NetSuiteOAuth2Api implements ICredentialType {
 			type: 'string',
 			default: 'rest_webservices',
 			description:
-				'Space-separated OAuth scopes. Add restlets to call RESTlets for saved searches with column headings or Additional Filters.',
+				'Space-separated OAuth scopes. Add restlets only for saved searches with Headings From the RESTlet or Additional Filters.',
 		},
 		{
 			displayName: 'Saved Search RESTlet Script ID',
@@ -62,7 +62,7 @@ export class NetSuiteOAuth2Api implements ICredentialType {
 			default: '',
 			placeholder: 'e.g. customscript_fxr_saved_search',
 			description:
-				'Needed for saved searches that use column headings (the default) or Additional Filters. Runs with field IDs use REST web services. Script ID of the deployed RESTlet from suitescript/savedSearchRestlet.js.',
+				'Only for saved searches with Column Names set to Headings From the RESTlet, or with Additional Filters. Other saved search runs use REST web services. Script ID of the deployed RESTlet from suitescript/savedSearchRestlet.js.',
 		},
 		{
 			displayName: 'Saved Search RESTlet Deployment ID',
@@ -70,7 +70,7 @@ export class NetSuiteOAuth2Api implements ICredentialType {
 			type: 'string',
 			default: '1',
 			description:
-				'Needed for saved searches that use column headings or Additional Filters. Deployment ID of the RESTlet.',
+				'Only for saved searches with Headings From the RESTlet or Additional Filters. Deployment ID of the RESTlet.',
 		},
 	];
 }
